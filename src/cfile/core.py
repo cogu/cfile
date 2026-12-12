@@ -568,6 +568,12 @@ class FunctionPointer(DataType):
         return self.name or ""
 
 
+def _wrap_anonymous_data_type(data_type: DataType) -> DataType | Declaration:
+    if isinstance(data_type, (Struct, Union, Enum)) and data_type.name is None:
+        return Declaration(data_type)
+    return data_type
+
+
 class StructMember(Element):
     """
     A member field of a C ``struct``.
@@ -604,7 +610,7 @@ class StructMember(Element):
         self.bit_width: int | None = _validate_bit_width(bit_width, self.pointer, self.array)
         self.data_type: DataType | Declaration
         if isinstance(data_type, DataType):
-            self.data_type = data_type
+            self.data_type = _wrap_anonymous_data_type(data_type)
         elif isinstance(data_type, str):
             self.data_type = Type(data_type)
         elif isinstance(data_type, Declaration):
@@ -926,7 +932,7 @@ class TypeDef(DataType):
         self.array: ArraySpec = _validate_array_spec(array)
         self.base_type: DataType | Declaration
         if isinstance(base_type, DataType):
-            self.base_type = base_type
+            self.base_type = _wrap_anonymous_data_type(base_type)
         elif isinstance(base_type, str):
             self.base_type = Type(base_type)
         elif isinstance(base_type, Declaration):
@@ -976,7 +982,7 @@ class Variable(Element):
         self.array: ArraySpec = _validate_array_spec(array)
         self.data_type: DataType | Declaration
         if isinstance(data_type, DataType):
-            self.data_type = data_type
+            self.data_type = _wrap_anonymous_data_type(data_type)
         elif isinstance(data_type, str):
             self.data_type = Type(data_type)
         elif isinstance(data_type, Declaration):

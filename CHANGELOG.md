@@ -8,13 +8,21 @@ Notable changes.
 
 ### Added
 
-* `ExternCGuard` (`core.Element`) backing `C.extern_c_guard(...)` so it flattens cleanly when nested inside a `Sequence` or `C.header_guard(...)`
-* Optional `includes` parameter on `C.header_guard(guard, body=None, extern_c=False, includes=None)` to place `#include` directives before `extern "C"`
-* PEP 561 `py.typed` marker so downstream `mypy` / `pyright` users automatically pick up `cfile`'s inline type annotations
+* `ExternCGuard` (`core.Element`) backing `C.extern_c_guard(...)` so it flattens cleanly when nested inside a
+  `Sequence` or `C.header_guard(...)`
+* Optional `includes` parameter on `C.header_guard(guard, body=None, extern_c=False, includes=None)` to place
+  `#include` directives before `extern "C"`
+* Convenience factory method `C.typedef_statement(...)` as shorthand for `C.statement(C.declaration(C.typedef(...)))`,
+  plus automatic `Declaration` wrapping for anonymous (`name=None`) `Struct`, `Union`, and `Enum` types
+* PEP 561 `py.typed` marker so downstream `mypy` / `pyright` users automatically pick up `cfile`'s inline type
+  annotations
 
 ### Fixed
 
-* Replace invariant `list[...]` parameter annotations with covariant `collections.abc.Sequence[...]` across `ArraySpec`, `Struct`, `Union`, `Enum`, `Function`, `FunctionPointer`, `FunctionCall`, `DefineDirective`, `EmbedDirective`, `Comment`, `Line`, and `Sequence` so passing typed `list[int]`, `list[StructMember]`, or `list[Variable]` variables passes Pyright and Mypy type checking
+* Replace invariant `list[...]` parameter annotations with covariant `collections.abc.Sequence[...]` across
+  `ArraySpec`, `Struct`, `Union`, `Enum`, `Function`, `FunctionPointer`, `FunctionCall`, `DefineDirective`,
+  `EmbedDirective`, `Comment`, `Line`, and `Sequence` so passing typed `list[int]`, `list[StructMember]`, or
+  `list[Variable]` variables passes Pyright and Mypy type checking
 * Avoid emitting double blank lines when `C.extern_c_guard([])` is given an empty body
 * Respect `StyleOptions.brace_wrapping.after_extern_block` (`ALLMAN` vs `ATTACH`) in `ExternCGuard`
 
@@ -22,14 +30,21 @@ Notable changes.
 
 ### Added
 
-* Multi-dimensional, unsized, and symbolic array specifications (`array` on `Type`, `TypeDef`, `Variable`, `StructMember`, and `UnionMember` now accepts `int`, `str`, or `list`/`tuple` of `int | str | None`, e.g. `[15, 10]`, `[]`, `"MAX_LEN"`, `[None, 4]`)
-* First-class function pointers: `FunctionPointer` (`C.function_pointer`) supported in typedefs, struct/union members, variables, arrays, function parameters, and standalone declarations
-* `inline` and `variadic` (`...`) support on `Function` / `C.function` (with variadic argument-count validation in `FunctionCall`)
-* Function-like `#define` macro parameters (`params=...`), multi-line `\` continuation formatting, and `Element` expansion bodies (such as `C.do_while(..., 0)` or `C.fn_call(...)`) in `DefineDirective` / `C.define_directive`
-* Multi-level pointers (`pointer: bool | int = False`) and composable nested `Type` pointer qualifiers (`const uint8* const*`) across all `pointer_alignment` modes
+* Multi-dimensional, unsized, and symbolic array specifications (`array` on `Type`, `TypeDef`, `Variable`,
+  `StructMember`, and `UnionMember` now accepts `int`, `str`, or `list`/`tuple` of `int | str | None`, e.g.
+  `[15, 10]`, `[]`, `"MAX_LEN"`, `[None, 4]`)
+* First-class function pointers: `FunctionPointer` (`C.function_pointer`) supported in typedefs, struct/union members,
+  variables, arrays, function parameters, and standalone declarations
+* `inline` and `variadic` (`...`) support on `Function` / `C.function` (with variadic argument-count validation in
+  `FunctionCall`)
+* Function-like `#define` macro parameters (`params=...`), multi-line `\` continuation formatting, and `Element`
+  expansion bodies (such as `C.do_while(..., 0)` or `C.fn_call(...)`) in `DefineDirective` / `C.define_directive`
+* Multi-level pointers (`pointer: bool | int = False`) and composable nested `Type` pointer qualifiers
+  (`const uint8* const*`) across all `pointer_alignment` modes
 * `volatile: bool = False` qualifier support on `Variable`, `StructMember`, and `UnionMember`
 * Struct and union bit-fields (`bit_width: int | None = None` on `StructMember` and `UnionMember`)
-* Header ergonomics: optional `body` on `Extern` / `C.extern("C", body=...)`, plus `C.extern_c_guard(body)` and `C.header_guard(guard, body, extern_c=False)`
+* Header ergonomics: optional `body` on `Extern` / `C.extern("C", body=...)`, plus `C.extern_c_guard(body)` and
+  `C.header_guard(guard, body, extern_c=False)`
 * Allow `Writer.write_str(...)` to render any single `Element` in addition to `Sequence`
 
 ### Changed
@@ -39,14 +54,16 @@ Notable changes.
 ### Fixed
 
 * Emit `volatile` qualifiers on `TypeDef` (both pointer and non-pointer declarations)
-* Emit `const` (and `volatile`) qualifiers on non-pointer `Variable`, `StructMember`, `UnionMember`, and function parameters without duplicating qualifiers already set on `Type`
+* Emit `const` (and `volatile`) qualifiers on non-pointer `Variable`, `StructMember`, `UnionMember`, and function
+  parameters without duplicating qualifiers already set on `Type`
 
 ## [v0.5.0] - 2026-11-27
 
 ### Added
 
 * `IfStatement` (`C.if_statement`)
-* `SwitchStatement` (`C.switch` / `C.switch_statement`), `SwitchLabel` (`C.switch_label`), and `SwitchDefault` (`C.switch_default`)
+* `SwitchStatement` (`C.switch` / `C.switch_statement`), `SwitchLabel` (`C.switch_label`), and `SwitchDefault`
+  (`C.switch_default`)
 * Loop statements:
   * `WhileStatement` (`C.while_statement` / `C.while_loop`)
   * `DoWhileStatement` (`C.do_while_statement` / `C.do_while`)
@@ -57,23 +74,31 @@ Notable changes.
   * `GotoStatement` (`C.goto_statement`)
   * `ReturnStatement` (`C.return_statement`)
   * `NamedLabel` (`C.named_label`)
-* `Union` (`C.union`) and `UnionMember` (`C.union_member`), anonymous structs and unions (`name=None`), and inline nested struct/union declarations
+* `Union` (`C.union`) and `UnionMember` (`C.union_member`), anonymous structs and unions (`name=None`), and inline
+  nested struct/union declarations
 * `Enum` (`C.enum`) and `EnumMember` (`C.enum_member`) with automatic member `prefix` support
-* Support nested list initializers and named/designated `dict` initializers (`{"x": 1, "y": 2}` -> `{.x=1, .y=2}`) for structs and unions
+* Support nested list initializers and named/designated `dict` initializers (`{"x": 1, "y": 2}` -> `{.x=1, .y=2}`)
+  for structs and unions
 * Preprocessor directives and generic `C.directive(text)`:
   * `IncludeNextDirective` (`C.include_next_directive`) and `EmbedDirective` (`C.embed_directive`)
   * `UndefDirective` (`C.undef_directive`)
-  * `IfDirective` (`C.if_directive`), `ElifDirective` (`C.elif_directive`), `ElifdefDirective` (`C.elifdef_directive`), `ElifndefDirective` (`C.elifndef_directive`), and `ElseDirective` (`C.else_directive`)
-  * `LineDirective` (`C.line_directive`), `ErrorDirective` (`C.error_directive`), `WarningDirective` (`C.warning_directive`), and `PragmaDirective` (`C.pragma_directive`)
-* Automatic preprocessor directive indentation options in `StyleOptions` (`indent_pp_directives: PPDirectiveIndent` and `pp_indent_width`) with top-level include-guard detection
+  * `IfDirective` (`C.if_directive`), `ElifDirective` (`C.elif_directive`), `ElifdefDirective`
+    (`C.elifdef_directive`), `ElifndefDirective` (`C.elifndef_directive`), and `ElseDirective` (`C.else_directive`)
+  * `LineDirective` (`C.line_directive`), `ErrorDirective` (`C.error_directive`), `WarningDirective`
+    (`C.warning_directive`), and `PragmaDirective` (`C.pragma_directive`)
+* Automatic preprocessor directive indentation options in `StyleOptions` (`indent_pp_directives: PPDirectiveIndent`
+  and `pp_indent_width`) with top-level include-guard detection
 * Support passing a `Function` object directly to `FunctionCall` / `C.fn_call` with argument count validation
-* Support passing a function body (`Sequence`) directly as the second argument (`content`) of `Declaration` / `C.declaration`
-* Convenience factory method `C.declaration_statement(element, content=None)` as shorthand for `C.statement(C.declaration(element, content))`
+* Support passing a function body (`Sequence`) directly as the second argument (`content`) of `Declaration` /
+  `C.declaration`
+* Convenience factory method `C.declaration_statement(element, content=None)` as shorthand for
+  `C.statement(C.declaration(element, content))`
 * Multi-variable declarations and comma-chained statements:
   * `MultiDeclaration` (`C.multi_declaration(*items)` and `C.multi_declaration_statement(*items)`)
   * `C.multi_statement(*expressions)` for comma-separated expressions in standalone statements and `for`-loop headers
 * Support `Element` initializers (such as `FunctionCall`) in variable `Declaration`
-* `__str__` helper on `Variable`, `StructMember`, `Function`, `TypeDef`, `NamedLabel`, and `EnumMember` returning the identifier name
+* `__str__` helper on `Variable`, `StructMember`, `Function`, `TypeDef`, `NamedLabel`, and `EnumMember` returning the
+  identifier name
 * Package version attribute `cfile.__version__`
 * Style options:
   * `BraceWrapping.after_control_statement`
@@ -83,11 +108,14 @@ Notable changes.
 
 ### Changed
 
-* Retire `core.Block` and `C.block()` in favor of `core.Sequence` and `C.sequence()` (brace wrapping is determined automatically from context)
-* Replace `adjust` on `Comment`, `LineComment` (`C.line_comment`), and `BlockComment` (`C.block_comment`) with `padding: int = 1`, `margin: int = 1`, and `absolute: bool = False`, plus multi-line alignment support
+* Retire `core.Block` and `C.block()` in favor of `core.Sequence` and `C.sequence()` (brace wrapping is determined
+  automatically from context)
+* Replace `adjust` on `Comment`, `LineComment` (`C.line_comment`), and `BlockComment` (`C.block_comment`) with
+  `padding: int = 1`, `margin: int = 1`, and `absolute: bool = False`, plus multi-line alignment support
 * Rename `func_call` to `fn_call` and `func_return` to `fn_return` (keeping old names as aliases)
 * Refactor preprocessor directive factory methods and indentation:
-  * Rename existing directive factory methods to `*_directive` (`include_directive`, `define_directive`, `ifdef_directive`, `ifndef_directive`, `endif_directive`)
+  * Rename existing directive factory methods to `*_directive` (`include_directive`, `define_directive`,
+    `ifdef_directive`, `ifndef_directive`, `endif_directive`)
   * Replace `sys_include` with `include_directive(path_to_file, sys=True)`
   * Remove manual `adjust` parameter in favor of `StyleOptions.indent_pp_directives`
 * Make `StyleOptions` optional when initializing `Writer` (defaults to `StyleOptions()`)

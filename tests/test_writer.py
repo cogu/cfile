@@ -2021,6 +2021,60 @@ class TestMacrosAndHeaderErgonomics(unittest.TestCase):
         call_args: list[core.Variable] = params
         self.assertEqual("sum(x, y)", writer.write_str(C.fn_call(fn, call_args)))
 
+    def test_typedef_statement_and_anonymous_aggregate_autowrap(self) -> None:
+        C = cfile.CFactory()
+        attach_w = cfile.Writer(cfile.StyleOptions(break_before_braces=style.BreakBeforeBraces.ATTACH))
+
+        self.assertEqual("typedef uint8_t uint8;", attach_w.write_str(C.typedef_statement("uint8", "uint8_t")))
+        self.assertEqual(
+            "typedef uint8_t matrix_t[4][8];",
+            attach_w.write_str(C.typedef_statement("matrix_t", "uint8_t", array=[4, 8])),
+        )
+
+        # Anonymous struct auto-wraps in Declaration (no inner C.declaration needed)
+        anon_struct = C.struct(None, [
+            C.struct_member("vendorID", "uint16"),
+            C.struct_member("moduleID", "uint16"),
+        ])
+        expected_anon = "\n".join([
+            "typedef struct {",
+            "    uint16 vendorID;",
+            "    uint16 moduleID;",
+            "} Std_VersionInfoType;",
+        ])
+        self.assertEqual(expected_anon, attach_w.write_str(C.typedef_statement("Std_VersionInfoType", anon_struct)))
+        # Explicit C.declaration(anon_struct) continues to work identically
+        self.assertEqual(
+            expected_anon,
+            attach_w.write_str(C.typedef_statement("Std_VersionInfoType", C.declaration(anon_struct))),
+        )
+
+        # Named struct still distinguishes tag reference vs inline definition
+        named_struct = C.struct("os_task_tag", [C.struct_member("id", "int")])
+        self.assertEqual(
+            "typedef struct os_task_tag os_task_t;",
+            attach_w.write_str(C.typedef_statement("os_task_t", named_struct)),
+        )
+        expected_named_inline = "\n".join([
+            "typedef struct os_task_tag {",
+            "    int id;",
+            "} os_task_t;",
+        ])
+        self.assertEqual(
+            expected_named_inline,
+            attach_w.write_str(C.typedef_statement("os_task_t", C.declaration(named_struct))),
+        )
+
+        # Anonymous union/enum auto-wrap in Variable and StructMember too
+        anon_union = C.union(members=[C.union_member("i", "int"), C.union_member("f", "float")])
+        expected_var = "\n".join([
+            "union {",
+            "    int i;",
+            "    float f;",
+            "} val;",
+        ])
+        self.assertEqual(expected_var, attach_w.write_str(C.declaration_statement(C.variable("val", anon_union))))
+
 
 if __name__ == '__main__':
     unittest.main()

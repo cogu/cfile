@@ -736,6 +736,38 @@ class CFactory:  # pylint: disable=too-many-public-methods
         """
         return core.TypeDef(name, base_type, const, pointer, volatile, array)
 
+    def typedef_statement(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+                          name: str,
+                          base_type: str | core.DataType | core.Declaration,
+                          const: bool = False,
+                          pointer: bool | int = False,
+                          volatile: bool = False,
+                          array: core.ArraySpec = None) -> core.Statement:
+        """
+        Creates a semicolon-terminated ``typedef`` declaration statement (shorthand for
+        ``C.statement(C.declaration(C.typedef(...)))``).
+
+        Anonymous :class:`~cfile.core.Struct`, :class:`~cfile.core.Union`, and
+        :class:`~cfile.core.Enum` objects (``name=None``) passed as ``base_type`` are
+        automatically wrapped in :class:`~cfile.core.Declaration`. Named aggregate types
+        still require an explicit ``C.declaration(...)`` for an inline definition (and emit
+        a tag reference like ``typedef struct foo foo_t;`` otherwise).
+
+        Args:
+            name: New typedef alias name.
+            base_type: Target type name, :class:`~cfile.core.DataType`, or inline
+                :class:`~cfile.core.Declaration`.
+            const: When ``True``, adds the ``const`` qualifier.
+            pointer: When ``True`` or an integer ``>= 1``, makes the typedef a pointer.
+            volatile: When ``True``, adds the ``volatile`` qualifier.
+            array: Optional array dimension specification.
+
+        Returns:
+            A new :class:`~cfile.core.Statement` wrapping a :class:`~cfile.core.Declaration`
+            of a :class:`~cfile.core.TypeDef`.
+        """
+        return core.Statement(core.Declaration(core.TypeDef(name, base_type, const, pointer, volatile, array)))
+
     def statement(self, expression: Any) -> core.Statement:
         """
         Wraps an expression or declaration in a semicolon-terminated C statement.

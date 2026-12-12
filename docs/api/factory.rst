@@ -43,6 +43,8 @@ Data Types, Structs & Typedefs
      - Creates an ``enum`` member constant.
    * - :meth:`~cfile.factory.CFactory.typedef`
      - Creates a ``typedef`` type alias entity.
+   * - :meth:`~cfile.factory.CFactory.typedef_statement`
+     - Shorthand for ``C.statement(C.declaration(C.typedef(...)))``.
 
 Variables, Functions & Declarations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
