@@ -61,6 +61,10 @@ Variables, Functions & Declarations
    :members:
    :show-inheritance:
 
+.. autoclass:: cfile.core.FunctionPointer
+   :members:
+   :show-inheritance:
+
 .. autoclass:: cfile.core.Declaration
    :members:
    :show-inheritance:

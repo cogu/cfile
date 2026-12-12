@@ -186,18 +186,26 @@ class CFactory:  # pylint: disable=too-many-public-methods
         """
         return core.EmbedDirective(path_to_file, sys=sys, params=params)
 
-    def define_directive(self, left: str, right: str | int | float | None = None) -> core.DefineDirective:
+    def define_directive(self,
+                         left: str,
+                         right: str | int | float | list[str] | core.Element | None = None,
+                         params: list[str] | str | None = None) -> core.DefineDirective:
         """
-        Creates a ``#define <left> [right]`` preprocessor directive.
+        Creates a ``#define <left>[(params)] [right]`` preprocessor directive.
 
         Args:
             left: Macro name or function-like macro signature (e.g. ``"MAX(a, b)"``).
-            right: Optional macro expansion text or value.
+            right: Optional macro expansion value (single-line value, ``\\n``-delimited
+                string, list of lines for multi-line ``\\`` continuations, or a
+                :class:`~cfile.core.Element` such as :class:`~cfile.core.FunctionCall`
+                or :class:`~cfile.core.DoWhileStatement`).
+            params: Optional parameter name or list of parameter names for a function-like
+                macro (rendered as ``left(p1, p2)`` with no space before ``(``).
 
         Returns:
             A new :class:`~cfile.core.DefineDirective` instance.
         """
-        return core.DefineDirective(left, right)
+        return core.DefineDirective(left, right, params=params)
 
     def undef_directive(self, identifier: str) -> core.UndefDirective:
         """
@@ -350,25 +358,98 @@ class CFactory:  # pylint: disable=too-many-public-methods
         """
         return core.PragmaDirective(tokens)
 
-    def extern(self, language: str) -> core.Extern:
+    def extern(self, language: str, body: core.Sequence | None = None) -> core.Extern:
         """
-        Creates an ``extern "<language>"`` linkage specification (e.g. ``extern "C"``).
+        Creates an ``extern "<language>"`` linkage specification (e.g. ``extern "C"``
+        or ``extern "C" { ... }``).
 
         Args:
             language: Language linkage string (such as ``"C"``).
+            body: Optional :class:`~cfile.core.Sequence` of elements inside an
+                ``extern "<language>" { ... }`` block.
 
         Returns:
             A new :class:`~cfile.core.Extern` instance.
         """
-        return core.Extern(language)
+        return core.Extern(language, body)
 
-    def function(self,
-                 name: str,
-                 return_type: str | core.DataType | None = None,
-                 static: bool = False,
-                 const: bool = False,  # This is not const of the return type
-                 extern: bool = False,
-                 params: core.Variable | list[core.Variable] | None = None) -> core.Function:
+    def extern_c_guard(self, body: core.Sequence | list[Any] | None = None) -> core.Sequence:
+        """
+        Wraps a header body in C/C++-compatible ``#ifdef __cplusplus`` / ``extern "C"`` guards.
+
+        Args:
+            body: Optional :class:`~cfile.core.Sequence` or list of elements to place
+                between the opening and closing ``extern "C"`` guards.
+
+        Returns:
+            A :class:`~cfile.core.Sequence` containing the guarded block.
+        """
+        seq = core.Sequence([
+            core.IfdefDirective("__cplusplus"),
+            core.Line([core.Extern("C"), "{"]),
+            core.EndifDirective(),
+        ])
+        if body is not None:
+            seq.append(core.Blank())
+            if isinstance(body, core.Sequence):
+                seq.extend(body)
+            elif isinstance(body, list):
+                for elem in body:
+                    seq.append(elem)
+            else:
+                seq.append(body)
+            seq.append(core.Blank())
+        seq.append(core.IfdefDirective("__cplusplus"))
+        seq.append(core.Line("}"))
+        seq.append([core.EndifDirective(), core.LineComment('extern "C"')])
+        return seq
+
+    def header_guard(self,
+                     guard: str,
+                     body: core.Sequence | list[Any] | None = None,
+                     extern_c: bool = False) -> core.Sequence:
+        """
+        Creates a header include guard (``#ifndef <guard>`` / ``#define <guard>`` ... ``#endif``).
+
+        Args:
+            guard: Include guard macro identifier (e.g. ``"MY_HEADER_H"``).
+            body: Optional :class:`~cfile.core.Sequence` or list of elements inside the header.
+            extern_c: When ``True``, wraps ``body`` in ``#ifdef __cplusplus`` / ``extern "C"`` guards.
+
+        Returns:
+            A :class:`~cfile.core.Sequence` containing the complete guarded header.
+        """
+        seq = core.Sequence([
+            core.IfndefDirective(guard),
+            core.DefineDirective(guard),
+        ])
+        if extern_c:
+            seq.append(core.Blank())
+            seq.extend(self.extern_c_guard(body))
+        elif body is not None:
+            seq.append(core.Blank())
+            if isinstance(body, core.Sequence):
+                seq.extend(body)
+            elif isinstance(body, list):
+                for elem in body:
+                    seq.append(elem)
+            else:
+                seq.append(body)
+        seq.append(core.Blank())
+        seq.append([core.EndifDirective(), core.LineComment(guard)])
+        return seq
+
+    def function(
+        self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        name: str,
+        return_type: str | core.DataType | None = None,
+        static: bool = False,
+        const: bool = False,  # This is not const of the return type
+        extern: bool = False,
+        params: core.Variable | core.FunctionPointer | list[core.Variable | core.FunctionPointer] | None = None,
+        inline: bool = False,
+        variadic: bool = False,
+    ) -> core.Function:
         """
         Creates a function entity.
 
@@ -382,40 +463,74 @@ class CFactory:  # pylint: disable=too-many-public-methods
             static: When ``True``, adds the ``static`` storage class specifier.
             const: When ``True``, marks the function ``const`` (C++).
             extern: When ``True``, adds the ``extern`` storage class specifier.
-            params: Optional single :class:`~cfile.core.Variable` or list of parameter variables.
+            params: Optional single :class:`~cfile.core.Variable` / :class:`~cfile.core.FunctionPointer`
+                or list of parameters.
+            inline: When ``True``, adds the C99 ``inline`` function specifier.
+            variadic: When ``True``, appends ``...`` to the parameter list.
 
         Returns:
             A new :class:`~cfile.core.Function` instance.
         """
-        return core.Function(name, return_type, static, const, extern, params)
+        return core.Function(name, return_type, static, const, extern, params, inline, variadic)
 
-    def type(self,
+    def function_pointer(
+        self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        name: str | None = None,
+        return_type: str | core.DataType | None = None,
+        params: core.Variable | core.FunctionPointer | list[core.Variable | core.FunctionPointer] | None = None,
+        const: bool = False,
+        volatile: bool = False,
+        array: core.ArraySpec = None,
+        variadic: bool = False,
+    ) -> core.FunctionPointer:
+        """
+        Creates a C function pointer type or named declarator (e.g. ``void (*handler)(void* ctx)``).
+
+        Args:
+            name: Optional identifier name (may be ``None`` when used as an anonymous type
+                inside :meth:`typedef`, :meth:`variable`, :meth:`struct_member`, or :meth:`union_member`).
+            return_type: Return data type name or :class:`~cfile.core.DataType`
+                (defaults to ``"void"`` when ``None``).
+            params: Optional single parameter or list of parameters.
+            const: When ``True``, qualifies the function pointer itself as ``(* const ...)``.
+            volatile: When ``True``, qualifies the function pointer itself as ``(* volatile ...)``.
+            array: Optional array dimension specification (e.g. ``void (*handlers[4])(void)``).
+            variadic: When ``True``, appends ``...`` to the parameter list.
+
+        Returns:
+            A new :class:`~cfile.core.FunctionPointer` instance.
+        """
+        return core.FunctionPointer(name, return_type, params, const, volatile, array, variadic)
+
+    def type(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
              type_ref: str | core.Type,
              const: bool = False,
-             pointer: bool = False,
+             pointer: bool | int = False,
              volatile: bool = False,
-             array: int | None = None) -> core.Type:
+             array: core.ArraySpec = None) -> core.Type:
         """
         Creates a C data type reference.
 
         Args:
             type_ref: Base type name (e.g. ``"int"``, ``"char"``) or nested :class:`~cfile.core.Type`.
             const: When ``True``, qualifies the type with ``const``.
-            pointer: When ``True``, makes the type a pointer (``*``).
+            pointer: When ``True`` or an integer ``>= 1``, makes the type a pointer (``*`` or ``**``).
             volatile: When ``True``, qualifies the type with ``volatile``.
-            array: Optional array dimension size.
+            array: Optional array dimension specification.
 
         Returns:
             A new :class:`~cfile.core.Type` instance.
         """
         return core.Type(type_ref, const, pointer, volatile, array)
 
-    def struct_member(self,
+    def struct_member(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                       name: str,
                       data_type: str | core.DataType | core.Declaration,
-                      const: bool = False,  # Pointer qualifier only
-                      pointer: bool = False,
-                      array: int | None = None) -> core.StructMember:
+                      const: bool = False,
+                      pointer: bool | int = False,
+                      array: core.ArraySpec = None,
+                      volatile: bool = False,
+                      bit_width: int | None = None) -> core.StructMember:
         """
         Creates a struct member field.
 
@@ -423,19 +538,26 @@ class CFactory:  # pylint: disable=too-many-public-methods
             name: Field identifier name.
             data_type: Field data type name, :class:`~cfile.core.DataType`, or nested struct/union
                 :class:`~cfile.core.Declaration`.
-            const: When ``True`` (with ``pointer=True``), qualifies the pointer as ``* const``.
-            pointer: When ``True``, declares the field as a pointer to ``data_type``.
-            array: Optional array dimension size (emits ``name[array]``).
+            const: When ``True``, qualifies the pointer (``* const``) if ``pointer`` is set,
+                or qualifies the value type (``const T``) when ``not pointer``.
+            pointer: When ``True`` or an integer ``>= 1``, declares the field as a pointer.
+            array: Optional array dimension specification (``int``, ``str``, or list/tuple of dimensions).
+            volatile: When ``True``, qualifies the pointer (``* volatile``) if ``pointer`` is set,
+                or qualifies the value type (``volatile T``) when ``not pointer``.
+            bit_width: Optional bit-field width (emits ``name : <bit_width>``).
 
         Returns:
             A new :class:`~cfile.core.StructMember` instance.
         """
-        return core.StructMember(name, data_type, const, pointer, array)
+        return core.StructMember(name, data_type, const, pointer, array, volatile, bit_width)
 
-    def struct(self,
-               name: str | None = None,
-               members: core.StructMember | list[core.StructMember] | None = None
-               ) -> core.Struct:
+    def struct(
+        self,
+        name: str | None = None,
+        members: (
+            core.StructMember | core.FunctionPointer | list[core.StructMember | core.FunctionPointer] | None
+        ) = None,
+    ) -> core.Struct:
         """
         Creates a C ``struct`` type entity.
 
@@ -445,19 +567,22 @@ class CFactory:  # pylint: disable=too-many-public-methods
 
         Args:
             name: Optional struct tag name (``None`` for an anonymous ``struct``).
-            members: Optional single :class:`~cfile.core.StructMember` or list of struct members.
+            members: Optional single :class:`~cfile.core.StructMember` / :class:`~cfile.core.FunctionPointer`
+                or list of members.
 
         Returns:
             A new :class:`~cfile.core.Struct` instance.
         """
         return core.Struct(name, members)
 
-    def union_member(self,
+    def union_member(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                      name: str,
                      data_type: str | core.DataType | core.Declaration,
-                     const: bool = False,  # Pointer qualifier only
-                     pointer: bool = False,
-                     array: int | None = None) -> core.UnionMember:
+                     const: bool = False,
+                     pointer: bool | int = False,
+                     array: core.ArraySpec = None,
+                     volatile: bool = False,
+                     bit_width: int | None = None) -> core.UnionMember:
         """
         Creates a union member field.
 
@@ -465,19 +590,26 @@ class CFactory:  # pylint: disable=too-many-public-methods
             name: Field identifier name.
             data_type: Field data type name, :class:`~cfile.core.DataType`, or nested struct/union
                 :class:`~cfile.core.Declaration`.
-            const: When ``True`` (with ``pointer=True``), qualifies the pointer as ``* const``.
-            pointer: When ``True``, declares the field as a pointer to ``data_type``.
-            array: Optional array dimension size (emits ``name[array]``).
+            const: When ``True``, qualifies the pointer (``* const``) if ``pointer`` is set,
+                or qualifies the value type (``const T``) when ``not pointer``.
+            pointer: When ``True`` or an integer ``>= 1``, declares the field as a pointer.
+            array: Optional array dimension specification (``int``, ``str``, or list/tuple of dimensions).
+            volatile: When ``True``, qualifies the pointer (``* volatile``) if ``pointer`` is set,
+                or qualifies the value type (``volatile T``) when ``not pointer``.
+            bit_width: Optional bit-field width (emits ``name : <bit_width>``).
 
         Returns:
             A new :class:`~cfile.core.UnionMember` instance.
         """
-        return core.UnionMember(name, data_type, const, pointer, array)
+        return core.UnionMember(name, data_type, const, pointer, array, volatile, bit_width)
 
-    def union(self,
-              name: str | None = None,
-              members: core.StructMember | list[core.StructMember] | None = None
-              ) -> core.Union:
+    def union(
+        self,
+        name: str | None = None,
+        members: (
+            core.StructMember | core.FunctionPointer | list[core.StructMember | core.FunctionPointer] | None
+        ) = None,
+    ) -> core.Union:
         """
         Creates a C ``union`` type entity.
 
@@ -488,7 +620,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
         Args:
             name: Optional union tag name (``None`` for an anonymous ``union``).
             members: Optional single :class:`~cfile.core.UnionMember` / :class:`~cfile.core.StructMember`
-                or list of members.
+                / :class:`~cfile.core.FunctionPointer` or list of members.
 
         Returns:
             A new :class:`~cfile.core.Union` instance.
@@ -541,14 +673,15 @@ class CFactory:  # pylint: disable=too-many-public-methods
         """
         return core.Enum(name, members, prefix)
 
-    def variable(self,
+    def variable(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                  name: str,
                  data_type: str | core.DataType | core.Declaration,
-                 const: bool = False,    # Only used as pointer qualifier
-                 pointer: bool = False,
+                 const: bool = False,
+                 pointer: bool | int = False,
                  extern: bool = False,
                  static: bool = False,
-                 array: int | None = None) -> core.Variable:
+                 array: core.ArraySpec = None,
+                 volatile: bool = False) -> core.Variable:
         """
         Creates a C variable entity.
 
@@ -560,27 +693,30 @@ class CFactory:  # pylint: disable=too-many-public-methods
             name: Variable identifier name.
             data_type: Variable type name, :class:`~cfile.core.DataType` (including
                 :class:`~cfile.core.Type`, :class:`~cfile.core.Struct`, :class:`~cfile.core.Union`,
-                or :class:`~cfile.core.TypeDef`), or inline struct/union :class:`~cfile.core.Declaration`.
-            const: When ``True`` (with ``pointer=True``), qualifies the pointer itself as ``* const``.
-                To declare a pointer to a ``const`` value (``const int *x``), set ``const=True`` on
-                the ``data_type`` via :meth:`type` instead.
-            pointer: When ``True``, declares the variable as a pointer to ``data_type``.
+                :class:`~cfile.core.Enum`, :class:`~cfile.core.FunctionPointer`, or
+                :class:`~cfile.core.TypeDef`), or inline struct/union :class:`~cfile.core.Declaration`.
+            const: When ``True``, qualifies the pointer (``* const``) if ``pointer`` is set,
+                or qualifies the value type (``const T``) when ``not pointer``.
+            pointer: When ``True`` or an integer ``>= 1``, declares the variable as a pointer
+                (or multi-level pointer) to ``data_type``.
             extern: When ``True``, adds the ``extern`` storage class specifier.
             static: When ``True``, adds the ``static`` storage class specifier.
-            array: Optional array dimension size (emits ``name[array]``).
+            array: Optional array dimension specification (``int``, ``str``, or list/tuple of dimensions).
+            volatile: When ``True``, qualifies the pointer (``* volatile``) if ``pointer`` is set,
+                or qualifies the value type (``volatile T``) when ``not pointer``.
 
         Returns:
             A new :class:`~cfile.core.Variable` instance.
         """
-        return core.Variable(name, data_type, const, pointer, extern, static, array)
+        return core.Variable(name, data_type, const, pointer, extern, static, array, volatile)
 
-    def typedef(self,
+    def typedef(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 name: str,
                 base_type: str | core.DataType | core.Declaration,
-                const: bool = False,    # Only used as pointer qualifier
-                pointer: bool = False,
+                const: bool = False,
+                pointer: bool | int = False,
                 volatile: bool = False,
-                array: int | None = None) -> core.TypeDef:
+                array: core.ArraySpec = None) -> core.TypeDef:
         """
         Creates a ``typedef`` type alias entity.
 
@@ -591,10 +727,12 @@ class CFactory:  # pylint: disable=too-many-public-methods
             name: New typedef alias name.
             base_type: Target type name, :class:`~cfile.core.DataType`, or inline struct
                 :class:`~cfile.core.Declaration`.
-            const: When ``True``, adds the ``const`` qualifier.
-            pointer: When ``True``, makes the typedef a pointer to ``base_type``.
-            volatile: When ``True``, adds the ``volatile`` qualifier.
-            array: Optional array dimension size.
+            const: When ``True``, adds the ``const`` qualifier (on the pointer if ``pointer``
+                is set, or on the base type otherwise).
+            pointer: When ``True`` or an integer ``>= 1``, makes the typedef a pointer to ``base_type``.
+            volatile: When ``True``, adds the ``volatile`` qualifier (on the pointer if ``pointer``
+                is set, or on the base type otherwise).
+            array: Optional array dimension specification.
 
         Returns:
             A new :class:`~cfile.core.TypeDef` instance.

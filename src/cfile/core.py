@@ -87,15 +87,53 @@ class DefineDirective(Directive):
 
     Args:
         left: Macro identifier or function-like macro signature.
-        right: Optional macro expansion value.
+        right: Optional macro expansion value (single-line value, ``\\n``-delimited
+            string, list of lines for multi-line ``\\`` continuations, or a
+            :class:`Element` such as :class:`FunctionCall` or :class:`DoWhileStatement`).
+        params: Optional parameter name or list of parameter names for a function-like
+            macro (rendered as ``left(p1, p2)`` with no space before ``(``).
     """
-    def __init__(self, left: str, right: str | int | float | None = None) -> None:
+    def __init__(self,
+                 left: str,
+                 right: str | int | float | list[str] | Element | None = None,
+                 params: list[str] | str | None = None) -> None:
         self.left = left
-        self.right = str(right) if isinstance(right, (int, float)) else right
-        if self.right is not None:
-            super().__init__(f"define {self.left} {self.right}")
+        if params is None:
+            self.params: list[str] | None = None
+        elif isinstance(params, str):
+            self.params = [params]
+        elif isinstance(params, list):
+            self.params = [str(param) for param in params]
         else:
-            super().__init__(f"define {self.left}")
+            raise TypeError(f'params: Invalid type, expected "str" | "list[str]" | None, got {str(type(params))}')
+        self.signature = f"{self.left}({', '.join(self.params)})" if self.params is not None else self.left
+        self.right: str | None = None
+        self.right_lines: list[str] | None = None
+        self.right_elem: Element | None = None
+        if right is None:
+            super().__init__(f"define {self.signature}")
+        elif isinstance(right, Element):
+            self.right_elem = right
+            super().__init__(f"define {self.signature}")
+        elif isinstance(right, list):
+            lines = [str(line) for line in right]
+            if len(lines) == 0:
+                super().__init__(f"define {self.signature}")
+            else:
+                self.right = "\n".join(lines)
+                self.right_lines = lines
+                super().__init__(f"define {self.signature} {lines[0]}")
+        elif isinstance(right, (int, float)):
+            self.right = str(right)
+            self.right_lines = [self.right]
+            super().__init__(f"define {self.signature} {self.right}")
+        elif isinstance(right, str):
+            lines = right.splitlines() if "\n" in right else [right]
+            self.right = right
+            self.right_lines = lines
+            super().__init__(f"define {self.signature} {lines[0]}")
+        else:
+            raise TypeError(f'right: Unsupported type {str(type(right))}')
 
 
 class UndefDirective(Directive):
@@ -253,10 +291,17 @@ class PragmaDirective(Directive):
 
 class Extern(Element):
     """
-    Extern declaration
+    Extern linkage specification (e.g. ``extern "C"`` or ``extern "C" { ... }``).
+
+    Args:
+        language: Language linkage string (such as ``"C"``).
+        body: Optional :class:`Sequence` of elements inside an ``extern "<language>" { ... }`` block.
     """
-    def __init__(self, language: str) -> None:
+    def __init__(self, language: str, body: Sequence | None = None) -> None:
         self.language = language
+        if body is not None and not isinstance(body, Sequence):
+            raise TypeError(f"Expected Sequence for Extern body, got {str(type(body))}")
+        self.body = body
 
 
 class Comment(Element):
@@ -347,6 +392,49 @@ class Line(Element):
             raise TypeError("Invalid type:" + str(type(parts)))
 
 
+ArrayDim = int | str | None
+ArraySpec = int | str | list[ArrayDim] | tuple[ArrayDim, ...] | None
+
+
+def _normalize_pointer(pointer: bool | int) -> int:
+    if isinstance(pointer, bool):
+        return 1 if pointer else 0
+    if isinstance(pointer, int):
+        if pointer < 0:
+            raise ValueError(f"pointer depth must be >= 0, got {pointer}")
+        return pointer
+    raise TypeError(f'pointer: Invalid type, expected "bool" | "int", got {str(type(pointer))}')
+
+
+def _validate_array_spec(array: ArraySpec) -> ArraySpec:
+    if array is None:
+        return None
+    if isinstance(array, bool):
+        raise TypeError('array: Invalid type "bool"')
+    if isinstance(array, (int, str)):
+        return array
+    if isinstance(array, (list, tuple)):
+        for dim in array:
+            if isinstance(dim, bool) or not (dim is None or isinstance(dim, (int, str))):
+                raise TypeError(f'array dimension: Invalid type {str(type(dim))}')
+        return array
+    raise TypeError(f'array: Invalid type {str(type(array))}')
+
+
+def _validate_bit_width(bit_width: int | None, pointer: int, array: ArraySpec) -> int | None:
+    if bit_width is None:
+        return None
+    if isinstance(bit_width, bool) or not isinstance(bit_width, int):
+        raise TypeError(f'bit_width: Expected "int", got {str(type(bit_width))}')
+    if bit_width < 0:
+        raise ValueError(f"bit_width must be >= 0, got {bit_width}")
+    if pointer:
+        raise ValueError("bit_width cannot be combined with pointer")
+    if array is not None:
+        raise ValueError("bit_width cannot be combined with array")
+    return bit_width
+
+
 class DataType(Element):
     """
     Base class for all data types
@@ -362,15 +450,15 @@ class Type(DataType):
     def __init__(self,
                  base_type: str | "Type",
                  const: bool = False,
-                 pointer: bool = False,
+                 pointer: bool | int = False,
                  volatile: bool = False,
-                 array: int | None = None) -> None:  # Only used for typedefs to other array types
+                 array: ArraySpec = None) -> None:  # Only used for typedefs to other array types
         super().__init__(None)
         self.base_type = base_type
         self.const = const
         self.volatile = volatile
-        self.pointer = pointer
-        self.array = array
+        self.pointer: int = _normalize_pointer(pointer)
+        self.array: ArraySpec = _validate_array_spec(array)
 
     def qualifier(self, name: str) -> bool:
         """
@@ -384,6 +472,79 @@ class Type(DataType):
             raise KeyError(name)
 
 
+class FunctionPointer(DataType):
+    """
+    A C function pointer type or named declarator (e.g. ``void (*handler)(void* ctx)``).
+
+    Args:
+        name: Optional identifier name (may be ``None`` when used as an anonymous type
+            inside a :class:`TypeDef`, :class:`Variable`, :class:`StructMember`, or
+            :class:`UnionMember`).
+        return_type: Return data type name or :class:`DataType` (defaults to ``"void"``).
+        params: Optional single parameter or list of :class:`Variable` / :class:`FunctionPointer`
+            parameters.
+        const: When ``True``, qualifies the function pointer itself as ``(* const ...)``.
+        volatile: When ``True``, qualifies the function pointer itself as ``(* volatile ...)``.
+        array: Optional array specification (e.g. ``void (*handlers[4])(void)``).
+        variadic: When ``True``, appends ``...`` to the parameter list.
+    """
+    def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+                 name: str | None = None,
+                 return_type: str | DataType | None = None,
+                 params: "Variable | FunctionPointer | list[Variable | FunctionPointer] | None" = None,
+                 const: bool = False,
+                 volatile: bool = False,
+                 array: ArraySpec = None,
+                 variadic: bool = False) -> None:
+        super().__init__(name)
+        self.const = const
+        self.volatile = volatile
+        self.array: ArraySpec = _validate_array_spec(array)
+        self.variadic = variadic
+        if isinstance(return_type, DataType):
+            self.return_type: DataType = return_type
+        elif isinstance(return_type, str):
+            self.return_type = Type(return_type)
+        elif return_type is None:
+            self.return_type = Type("void")
+        else:
+            raise TypeError(str(type(return_type)))
+        self.params: list[Variable | FunctionPointer] = []
+        if params is not None:
+            if isinstance(params, (Variable, FunctionPointer)):
+                self.append(params)
+            elif isinstance(params, list):
+                for param in params:
+                    self.append(param)
+            else:
+                raise TypeError(f"Expected Variable, FunctionPointer, or list for params, got {str(type(params))}")
+
+    def append(self, param: "Variable | FunctionPointer") -> "FunctionPointer":
+        """
+        Adds a new parameter to the function pointer signature.
+        """
+        if not isinstance(param, (Variable, FunctionPointer)):
+            raise TypeError("Expected Variable or FunctionPointer object")
+        self.params.append(param)
+        return self
+
+    def make_param(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+                   name: str,
+                   data_type: str | DataType,
+                   const: bool = False,
+                   pointer: bool | int = False,
+                   array: ArraySpec = None,
+                   volatile: bool = False) -> "FunctionPointer":
+        """
+        Creates a new :class:`Variable` from arguments and appends it as a parameter.
+        """
+        param = Variable(name, data_type, const=const, pointer=pointer, array=array, volatile=volatile)
+        return self.append(param)
+
+    def __str__(self) -> str:
+        return self.name or ""
+
+
 class StructMember(Element):
     """
     A member field of a C ``struct``.
@@ -395,20 +556,29 @@ class StructMember(Element):
         name: Field identifier name.
         data_type: Field data type name, :class:`DataType`, or inline struct/union
             :class:`Declaration`.
-        const: When ``True`` (with ``pointer=True``), qualifies the pointer as ``* const``.
-        pointer: When ``True``, declares the field as a pointer to ``data_type``.
-        array: Optional array dimension size (emits ``name[array]``).
+        const: When ``True``, qualifies the pointer (``* const``) if ``pointer`` is set,
+            or qualifies the value type (``const T``) when ``not pointer``.
+        pointer: When ``True`` or an integer ``>= 1``, declares the field as a pointer
+            (or multi-level pointer) to ``data_type``.
+        array: Optional array dimension specification (``int``, ``str``, or list/tuple of dimensions).
+        volatile: When ``True``, qualifies the pointer (``* volatile``) if ``pointer`` is set,
+            or qualifies the value type (``volatile T``) when ``not pointer``.
+        bit_width: Optional bit-field width (emits ``name : <bit_width>``).
     """
-    def __init__(self,
+    def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                  name: str,
                  data_type: DataType | str | "Declaration",
-                 const: bool = False,    # Pointer qualifier only
-                 pointer: bool = False,
-                 array: int | None = None) -> None:
+                 const: bool = False,
+                 pointer: bool | int = False,
+                 array: ArraySpec = None,
+                 volatile: bool = False,
+                 bit_width: int | None = None) -> None:
         self.name = name
         self.const = const
-        self.pointer = pointer
-        self.array = array
+        self.volatile = volatile
+        self.pointer: int = _normalize_pointer(pointer)
+        self.array: ArraySpec = _validate_array_spec(array)
+        self.bit_width: int | None = _validate_bit_width(bit_width, self.pointer, self.array)
         self.data_type: DataType | Declaration
         if isinstance(data_type, DataType):
             self.data_type = data_type
@@ -431,15 +601,15 @@ class Struct(DataType):
 
     Args:
         name: Optional struct tag name (``None`` for an anonymous ``struct``).
-        members: Optional single :class:`StructMember` or list of struct members.
+        members: Optional single :class:`StructMember` / :class:`FunctionPointer` or list of members.
     """
     def __init__(self,
                  name: str | None = None,
-                 members: StructMember | list[StructMember] | None = None) -> None:
+                 members: StructMember | FunctionPointer | list[StructMember | FunctionPointer] | None = None) -> None:
         super().__init__(name)
-        self.members: list[StructMember] = []
+        self.members: list[StructMember | FunctionPointer] = []
         if members is not None:
-            if isinstance(members, StructMember):
+            if isinstance(members, (StructMember, FunctionPointer)):
                 self.append(members)
             elif isinstance(members, list):
                 for member in members:
@@ -447,23 +617,27 @@ class Struct(DataType):
             else:
                 raise TypeError('Invalid argument type for "elements"')
 
-    def append(self, member: StructMember) -> None:
+    def append(self, member: StructMember | FunctionPointer) -> None:
         """
         Appends a new member field to the struct definition.
 
         Args:
-            member: The :class:`StructMember` to append.
+            member: The :class:`StructMember` or named :class:`FunctionPointer` to append.
         """
-        if not isinstance(member, StructMember):
-            raise TypeError(f'Invalid type, expected "StructMember", got {str(type(member))}')
+        if not isinstance(member, (StructMember, FunctionPointer)):
+            raise TypeError(f'Invalid type, expected "StructMember" or "FunctionPointer", got {str(type(member))}')
+        if isinstance(member, FunctionPointer) and not member.name:
+            raise ValueError("FunctionPointer added directly to Struct must have a name")
         self.members.append(member)
 
-    def make_member(self,
+    def make_member(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                     name: str,
                     data_type: str | DataType | "Declaration",
-                    const: bool = False,  # Pointer qualifier only
-                    pointer: bool = False,
-                    array: int | None = None) -> StructMember:
+                    const: bool = False,
+                    pointer: bool | int = False,
+                    array: ArraySpec = None,
+                    volatile: bool = False,
+                    bit_width: int | None = None) -> StructMember:
         """
         Creates a new :class:`StructMember` and appends it to this struct.
 
@@ -471,14 +645,16 @@ class Struct(DataType):
             name: Field identifier name.
             data_type: Field data type name, :class:`DataType`, or inline struct/union
                 :class:`Declaration`.
-            const: When ``True`` (with ``pointer=True``), qualifies the pointer as ``* const``.
-            pointer: When ``True``, declares the field as a pointer to ``data_type``.
-            array: Optional array dimension size.
+            const: When ``True``, qualifies the pointer if ``pointer`` is set, or the value type otherwise.
+            pointer: When ``True`` or an integer ``>= 1``, declares the field as a pointer.
+            array: Optional array dimension specification.
+            volatile: When ``True``, qualifies the pointer if ``pointer`` is set, or the value type otherwise.
+            bit_width: Optional bit-field width (emits ``name : <bit_width>``).
 
         Returns:
             The newly created :class:`StructMember`.
         """
-        member = StructMember(name, data_type, const, pointer, array)
+        member = StructMember(name, data_type, const, pointer, array, volatile, bit_width)
         self.members.append(member)
         return member
 
@@ -491,9 +667,11 @@ class UnionMember(StructMember):
         name: Field identifier name.
         data_type: Field data type name, :class:`DataType`, or inline struct/union
             :class:`Declaration`.
-        const: When ``True`` (with ``pointer=True``), qualifies the pointer as ``* const``.
-        pointer: When ``True``, declares the field as a pointer to ``data_type``.
-        array: Optional array dimension size (emits ``name[array]``).
+        const: When ``True``, qualifies the pointer if ``pointer`` is set, or the value type otherwise.
+        pointer: When ``True`` or an integer ``>= 1``, declares the field as a pointer.
+        array: Optional array dimension specification.
+        volatile: When ``True``, qualifies the pointer if ``pointer`` is set, or the value type otherwise.
+        bit_width: Optional bit-field width (emits ``name : <bit_width>``).
     """
 
 
@@ -503,15 +681,16 @@ class Union(DataType):
 
     Args:
         name: Optional union tag name (``None`` for an anonymous ``union``).
-        members: Optional single :class:`UnionMember` / :class:`StructMember` or list of members.
+        members: Optional single :class:`UnionMember` / :class:`StructMember` / :class:`FunctionPointer`
+            or list of members.
     """
     def __init__(self,
                  name: str | None = None,
-                 members: StructMember | list[StructMember] | None = None) -> None:
+                 members: StructMember | FunctionPointer | list[StructMember | FunctionPointer] | None = None) -> None:
         super().__init__(name)
-        self.members: list[StructMember] = []
+        self.members: list[StructMember | FunctionPointer] = []
         if members is not None:
-            if isinstance(members, StructMember):
+            if isinstance(members, (StructMember, FunctionPointer)):
                 self.append(members)
             elif isinstance(members, list):
                 for member in members:
@@ -519,23 +698,29 @@ class Union(DataType):
             else:
                 raise TypeError('Invalid argument type for "members"')
 
-    def append(self, member: StructMember) -> None:
+    def append(self, member: StructMember | FunctionPointer) -> None:
         """
         Appends a new member field to the union definition.
 
         Args:
-            member: The :class:`UnionMember` or :class:`StructMember` to append.
+            member: The :class:`UnionMember`, :class:`StructMember`, or named :class:`FunctionPointer` to append.
         """
-        if not isinstance(member, StructMember):
-            raise TypeError(f'Invalid type, expected "StructMember" or "UnionMember", got {str(type(member))}')
+        if not isinstance(member, (StructMember, FunctionPointer)):
+            raise TypeError(
+                f'Invalid type, expected "StructMember", "UnionMember", or "FunctionPointer", got {str(type(member))}'
+            )
+        if isinstance(member, FunctionPointer) and not member.name:
+            raise ValueError("FunctionPointer added directly to Union must have a name")
         self.members.append(member)
 
-    def make_member(self,
+    def make_member(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                     name: str,
                     data_type: str | DataType | "Declaration",
-                    const: bool = False,  # Pointer qualifier only
-                    pointer: bool = False,
-                    array: int | None = None) -> UnionMember:
+                    const: bool = False,
+                    pointer: bool | int = False,
+                    array: ArraySpec = None,
+                    volatile: bool = False,
+                    bit_width: int | None = None) -> UnionMember:
         """
         Creates a new :class:`UnionMember` and appends it to this union.
 
@@ -543,14 +728,16 @@ class Union(DataType):
             name: Field identifier name.
             data_type: Field data type name, :class:`DataType`, or inline struct/union
                 :class:`Declaration`.
-            const: When ``True`` (with ``pointer=True``), qualifies the pointer as ``* const``.
-            pointer: When ``True``, declares the field as a pointer to ``data_type``.
-            array: Optional array dimension size.
+            const: When ``True``, qualifies the pointer if ``pointer`` is set, or the value type otherwise.
+            pointer: When ``True`` or an integer ``>= 1``, declares the field as a pointer.
+            array: Optional array dimension specification.
+            volatile: When ``True``, qualifies the pointer if ``pointer`` is set, or the value type otherwise.
+            bit_width: Optional bit-field width (emits ``name : <bit_width>``).
 
         Returns:
             The newly created :class:`UnionMember`.
         """
-        member = UnionMember(name, data_type, const, pointer, array)
+        member = UnionMember(name, data_type, const, pointer, array, volatile, bit_width)
         self.members.append(member)
         return member
 
@@ -682,18 +869,18 @@ class TypeDef(DataType):
     """
     Type definition (typedef)
     """
-    def __init__(self,
+    def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                  name: str,
                  base_type: str | "DataType" | "Declaration",
                  const: bool = False,
-                 pointer: bool = False,
+                 pointer: bool | int = False,
                  volatile: bool = False,
-                 array: int | None = None) -> None:
+                 array: ArraySpec = None) -> None:
         super().__init__(name)
         self.const = const
         self.volatile = volatile
-        self.pointer = pointer
-        self.array = array
+        self.pointer: int = _normalize_pointer(pointer)
+        self.array: ArraySpec = _validate_array_spec(array)
         self.base_type: DataType | Declaration
         if isinstance(base_type, DataType):
             self.base_type = base_type
@@ -706,7 +893,7 @@ class TypeDef(DataType):
             self.base_type = base_type
         else:
             err_msg = 'base_type: Invalid type, expected "str" | "DataType" | "Declaration",'
-            err_msg += ' got {str(type(base_type))}'
+            err_msg += f' got {str(type(base_type))}'
             raise TypeError(err_msg)
 
     def qualifier(self, name: str) -> bool:
@@ -728,20 +915,22 @@ class Variable(Element):
     """
     Variable declaration
     """
-    def __init__(self,
+    def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-instance-attributes
                  name: str,
                  data_type: str | DataType | "Declaration",
-                 const: bool = False,    # Only used as pointer qualifier
-                 pointer: bool = False,
+                 const: bool = False,
+                 pointer: bool | int = False,
                  extern: bool = False,
                  static: bool = False,
-                 array: int | None = None) -> None:
+                 array: ArraySpec = None,
+                 volatile: bool = False) -> None:
         self.name = name
         self.const = const
-        self.pointer = pointer
+        self.volatile = volatile
+        self.pointer: int = _normalize_pointer(pointer)
         self.extern = extern
         self.static = static
-        self.array = array
+        self.array: ArraySpec = _validate_array_spec(array)
         self.data_type: DataType | Declaration
         if isinstance(data_type, DataType):
             self.data_type = data_type
@@ -759,7 +948,9 @@ class Variable(Element):
         Returns the status of named qualifier
         """
         if name == "const":
-            return self.const  # pointer qualifier, not the same as as type qualifier
+            return self.const
+        if name == "volatile":
+            return self.volatile
         if name == "static":
             return self.static
         if name == "extern":
@@ -775,17 +966,21 @@ class Function(Element):
     """
     Function declaration
     """
-    def __init__(self,
+    def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-instance-attributes
                  name: str,
                  return_type: str | DataType | None = None,
                  static: bool = False,
                  const: bool = False,  # const function (as seen in C++)
                  extern: bool = False,
-                 params: Variable | list[Variable] | None = None) -> None:
+                 params: Variable | FunctionPointer | list[Variable | FunctionPointer] | None = None,
+                 inline: bool = False,
+                 variadic: bool = False) -> None:
         self.name = name
         self.static = static
         self.const = const
         self.extern = extern
+        self.inline = inline
+        self.variadic = variadic
         if isinstance(return_type, DataType):
             self.return_type = return_type
         elif isinstance(return_type, str):
@@ -794,33 +989,34 @@ class Function(Element):
             self.return_type = Type("void")
         else:
             raise TypeError(str(type(return_type)))
-        self.params: list[Variable] = []
+        self.params: list[Variable | FunctionPointer] = []
         if params is not None:
-            if isinstance(params, Variable):
+            if isinstance(params, (Variable, FunctionPointer)):
                 self.append(params)
             elif isinstance(params, list):
                 for param in params:
                     self.append(param)
 
-    def append(self, param: Variable) -> "Function":
+    def append(self, param: Variable | FunctionPointer) -> "Function":
         """
         Adds new function parameter
         """
-        if not isinstance(param, (Variable)):
-            raise TypeError("Expected Variable or FunctionPtr object")
+        if not isinstance(param, (Variable, FunctionPointer)):
+            raise TypeError("Expected Variable or FunctionPointer object")
         self.params.append(param)
         return self
 
-    def make_param(self,
+    def make_param(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                    name: str,
                    data_type: str | DataType,
                    const: bool = False,
-                   pointer: bool = False,
-                   array: int | None = None) -> "Function":
+                   pointer: bool | int = False,
+                   array: ArraySpec = None,
+                   volatile: bool = False) -> "Function":
         """
         Creates new Variable from arguments and adds as parameter
         """
-        param = Variable(name, data_type, const=const, pointer=pointer, array=array)
+        param = Variable(name, data_type, const=const, pointer=pointer, array=array, volatile=volatile)
         return self.append(param)
 
     def __str__(self) -> str:
@@ -848,7 +1044,7 @@ class Declaration(Element):
         else:
             raise TypeError(f"element: Invalid type '{str(type(element))}'")
         if content is not None:
-            if isinstance(element, Variable):
+            if isinstance(element, (Variable, FunctionPointer)):
                 self.init_value = content
             elif isinstance(element, Function):
                 if isinstance(content, Sequence):
@@ -858,7 +1054,7 @@ class Declaration(Element):
                         f"Expected Sequence for Function declaration content, got {str(type(content))}"
                     )
             else:
-                raise ValueError("content only allowed for Variable or Function declarations")
+                raise ValueError("content only allowed for Variable, FunctionPointer, or Function declarations")
 
 
 def _are_data_types_compatible(first: DataType | Declaration, second: DataType | Declaration) -> bool:
@@ -911,11 +1107,17 @@ class MultiDeclaration(Element):
             raise ValueError(
                 "Pointer flag on MultiDeclaration variables must be set on Variable(pointer=True), not Type"
             )
+        first_base_const = first_var.const and not first_var.pointer
+        first_base_volatile = first_var.volatile and not first_var.pointer
         for decl in self.declarations[1:]:
             var = decl.element
             assert isinstance(var, Variable)
+            var_base_const = var.const and not var.pointer
+            var_base_volatile = var.volatile and not var.pointer
             if (var.static != first_var.static
                     or var.extern != first_var.extern
+                    or var_base_const != first_base_const
+                    or var_base_volatile != first_base_volatile
                     or not _are_data_types_compatible(first_var.data_type, var.data_type)):
                 raise ValueError(
                     "All variables in MultiDeclaration must share the same base data type and storage class"
@@ -932,7 +1134,12 @@ class FunctionCall(Element):
         if isinstance(name, Function):
             num_given = 0 if args is None else len(args)
             num_expected = len(name.params)
-            if num_given != num_expected:
+            if name.variadic:
+                if num_given < num_expected:
+                    raise ValueError(
+                        f"Function '{name.name}' expects at least {num_expected} argument(s), got {num_given}"
+                    )
+            elif num_given != num_expected:
                 raise ValueError(
                     f"Function '{name.name}' expects {num_expected} argument(s), got {num_given}"
                 )

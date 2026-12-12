@@ -4,6 +4,25 @@ Notable changes.
 
 ## [Unreleased]
 
+## [v0.5.1] - 2026-12-12
+
+### Added
+
+* Multi-dimensional, unsized, and symbolic array specifications (`array` on `Type`, `TypeDef`, `Variable`, `StructMember`, and `UnionMember` now accepts `int`, `str`, or `list`/`tuple` of `int | str | None`, e.g. `[15, 10]`, `[]`, `"MAX_LEN"`, `[None, 4]`)
+* First-class function pointers: `FunctionPointer` (`C.function_pointer`) supported in typedefs, struct/union members, variables, arrays, function parameters, and standalone declarations
+* `inline` and `variadic` (`...`) support on `Function` / `C.function` (with variadic argument-count validation in `FunctionCall`)
+* Function-like `#define` macro parameters (`params=...`), multi-line `\` continuation formatting, and `Element` expansion bodies (such as `C.do_while(..., 0)` or `C.fn_call(...)`) in `DefineDirective` / `C.define_directive`
+* Multi-level pointers (`pointer: bool | int = False`) and composable nested `Type` pointer qualifiers (`const uint8* const*`) across all `pointer_alignment` modes
+* `volatile: bool = False` qualifier support on `Variable`, `StructMember`, and `UnionMember`
+* Struct and union bit-fields (`bit_width: int | None = None` on `StructMember` and `UnionMember`)
+* Header ergonomics: optional `body` on `Extern` / `C.extern("C", body=...)`, plus `C.extern_c_guard(body)` and `C.header_guard(guard, body, extern_c=False)`
+* Allow `Writer.write_str(...)` to render any single `Element` in addition to `Sequence`
+
+### Fixed
+
+* Emit `volatile` qualifiers on `TypeDef` (both pointer and non-pointer declarations)
+* Emit `const` (and `volatile`) qualifiers on non-pointer `Variable`, `StructMember`, `UnionMember`, and function parameters without duplicating qualifiers already set on `Type`
+
 ## [v0.5.0] - 2026-11-27
 
 ### Added

@@ -92,3 +92,20 @@ Output:
 
 .. literalinclude:: ../../examples/expected/enumeration.c
    :language: c
+
+Arrays, Multi-Level Pointers & Bit-Fields
+-----------------------------------------
+
+The ``array`` argument accepts fixed integers (``array=8``), symbolic strings (``array="MAX_LEN"``),
+unsized arrays (``array=[]`` or ``array=""``), or multi-dimensional lists/tuples (``array=[4, 8]``).
+The ``pointer`` argument accepts ``bool`` or an integer indirection depth (e.g. ``pointer=2`` for ``**``),
+and struct/union members accept ``bit_width`` for C bit-fields:
+
+.. literalinclude:: ../../examples/arrays_and_bitfields.py
+   :language: python
+   :start-at: import cfile
+
+Output:
+
+.. literalinclude:: ../../examples/expected/arrays_and_bitfields.c
+   :language: c

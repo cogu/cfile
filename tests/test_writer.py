@@ -1522,5 +1522,408 @@ class TestLoops(unittest.TestCase):
             C.multi_declaration(i, s)
 
 
+class TestQualifiersAndBugFixes(unittest.TestCase):
+
+    def test_volatile_on_typedef_non_pointer_and_pointer(self):
+        C = cfile.CFactory()
+        td_val = C.typedef("V_T", "uint8", volatile=True)
+        td_cv_val = C.typedef("CV_T", "uint8", const=True, volatile=True)
+        td_ptr = C.typedef(
+            "P_T",
+            C.type("uint8", const=True, volatile=True),
+            pointer=True,
+            const=True,
+            volatile=True,
+        )
+
+        left_writer = cfile.Writer(cfile.StyleOptions(pointer_alignment=style.Alignment.LEFT))
+        right_writer = cfile.Writer(cfile.StyleOptions(pointer_alignment=style.Alignment.RIGHT))
+        mid_writer = cfile.Writer(cfile.StyleOptions(pointer_alignment=style.Alignment.MIDDLE))
+
+        self.assertEqual("typedef volatile uint8 V_T;", left_writer.write_str(C.declaration_statement(td_val)))
+        self.assertEqual(
+            "typedef const volatile uint8 CV_T;",
+            left_writer.write_str(C.declaration_statement(td_cv_val)),
+        )
+        self.assertEqual(
+            "typedef const volatile uint8* const volatile P_T;",
+            left_writer.write_str(C.declaration_statement(td_ptr)),
+        )
+        self.assertEqual(
+            "typedef const volatile uint8 *const volatile P_T;",
+            right_writer.write_str(C.declaration_statement(td_ptr)),
+        )
+        self.assertEqual(
+            "typedef const volatile uint8 * const volatile P_T;",
+            mid_writer.write_str(C.declaration_statement(td_ptr)),
+        )
+
+    def test_const_and_volatile_on_non_pointer_variable_struct_union_and_param(self):
+        C = cfile.CFactory()
+        writer = cfile.Writer()
+
+        x = C.variable("x", "uint8", const=True)
+        y = C.variable("y", "uint8", volatile=True)
+        z = C.variable("z", "uint8", const=True, volatile=True)
+        no_dup = C.variable("nd", C.type("uint8", const=True, volatile=True), const=True, volatile=True)
+        self.assertEqual("const uint8 x;", writer.write_str(C.declaration_statement(x)))
+        self.assertEqual("volatile uint8 y;", writer.write_str(C.declaration_statement(y)))
+        self.assertEqual("const volatile uint8 z;", writer.write_str(C.declaration_statement(z)))
+        self.assertEqual("const volatile uint8 nd;", writer.write_str(C.declaration_statement(no_dup)))
+
+        fn = C.function("rte_run", "void", params=[C.variable("self", "Rte_Instance", const=True)])
+        self.assertEqual("void rte_run(const Rte_Instance self);", writer.write_str(C.declaration_statement(fn)))
+
+        s = C.struct("regs_t", members=[
+            C.struct_member("status", "uint32", volatile=True),
+            C.struct_member("config", "uint32", const=True),
+            C.struct_member("reg_ptr", "uint32", pointer=True, const=True, volatile=True),
+        ])
+        expected_struct = "\n".join([
+            "struct regs_t",
+            "{",
+            "    volatile uint32 status;",
+            "    const uint32 config;",
+            "    uint32* const volatile reg_ptr;",
+            "};",
+        ])
+        self.assertEqual(expected_struct, writer.write_str(C.declaration_statement(s)))
+
+        u = C.union("raw_u", members=[
+            C.union_member("b", "uint8", const=True, volatile=True),
+        ])
+        expected_union = "\n".join([
+            "union raw_u",
+            "{",
+            "    const volatile uint8 b;",
+            "};",
+        ])
+        self.assertEqual(expected_union, writer.write_str(C.declaration_statement(u)))
+
+    def test_pointer_qualifiers_on_variable_all_alignments(self):
+        C = cfile.CFactory()
+        p = C.variable("p", "uint8", pointer=True, const=True, volatile=True)
+        left_w = cfile.Writer(cfile.StyleOptions(pointer_alignment=style.Alignment.LEFT))
+        right_w = cfile.Writer(cfile.StyleOptions(pointer_alignment=style.Alignment.RIGHT))
+        mid_w = cfile.Writer(cfile.StyleOptions(pointer_alignment=style.Alignment.MIDDLE))
+
+        self.assertEqual("uint8* const volatile p;", left_w.write_str(C.declaration_statement(p)))
+        self.assertEqual("uint8 *const volatile p;", right_w.write_str(C.declaration_statement(p)))
+        self.assertEqual("uint8 * const volatile p;", mid_w.write_str(C.declaration_statement(p)))
+
+
+class TestArraysAndMultiLevelPointers(unittest.TestCase):
+
+    def test_multi_dimensional_unsized_and_symbolic_arrays(self):
+        C = cfile.CFactory()
+        writer = cfile.Writer()
+
+        td_2d = C.typedef("ArrArrD", "uint8", array=[15, 10])
+        self.assertEqual("typedef uint8 ArrArrD[15][10];", writer.write_str(C.declaration_statement(td_2d)))
+
+        v_sym = C.variable("name", "char", array="MAX_LEN")
+        v_empty_str = C.variable("table1", "uint8", const=True, extern=True, array="")
+        v_empty_list = C.variable("table2", "uint8", const=True, extern=True, array=[])
+        v_none_list = C.variable("table3", "uint8", array=[None])
+        v_partial = C.variable("rows", "int", array=[None, 4])
+        v_sym_2d = C.variable("grid", "uint8", array=["ROWS", "COLS"])
+
+        self.assertEqual("char name[MAX_LEN];", writer.write_str(C.declaration_statement(v_sym)))
+        self.assertEqual("extern const uint8 table1[];", writer.write_str(C.declaration_statement(v_empty_str)))
+        self.assertEqual("extern const uint8 table2[];", writer.write_str(C.declaration_statement(v_empty_list)))
+        self.assertEqual("uint8 table3[];", writer.write_str(C.declaration_statement(v_none_list)))
+        self.assertEqual("int rows[][4];", writer.write_str(C.declaration_statement(v_partial)))
+        self.assertEqual("uint8 grid[ROWS][COLS];", writer.write_str(C.declaration_statement(v_sym_2d)))
+
+        pkt = C.struct("packet_t", members=[
+            C.struct_member("matrix", "uint8", array=(4, 8)),
+            C.struct_member("payload", "uint8", array=[]),
+        ])
+        expected_pkt = "\n".join([
+            "struct packet_t",
+            "{",
+            "    uint8 matrix[4][8];",
+            "    uint8 payload[];",
+            "};",
+        ])
+        self.assertEqual(expected_pkt, writer.write_str(C.declaration_statement(pkt)))
+
+        with self.assertRaises(TypeError):
+            C.variable("bad", "int", array=True)  # type: ignore[arg-type]
+
+    def test_multi_level_pointers(self):
+        C = cfile.CFactory()
+        left_w = cfile.Writer(cfile.StyleOptions(pointer_alignment=style.Alignment.LEFT))
+        right_w = cfile.Writer(cfile.StyleOptions(pointer_alignment=style.Alignment.RIGHT))
+        mid_w = cfile.Writer(cfile.StyleOptions(pointer_alignment=style.Alignment.MIDDLE))
+
+        v_pp = C.variable("buf", C.type("uint8", const=True), pointer=2)
+        self.assertEqual("const uint8** buf;", left_w.write_str(C.declaration_statement(v_pp)))
+        self.assertEqual("const uint8 **buf;", right_w.write_str(C.declaration_statement(v_pp)))
+        self.assertEqual("const uint8 ** buf;", mid_w.write_str(C.declaration_statement(v_pp)))
+
+        v_nested_var = C.variable("pp", C.type("uint8", const=True, pointer=True), pointer=True)
+        self.assertEqual("const uint8** pp;", left_w.write_str(C.declaration_statement(v_nested_var)))
+        self.assertEqual("const uint8 **pp;", right_w.write_str(C.declaration_statement(v_nested_var)))
+
+        t_const_ptr_ptr = C.type(C.type("uint8", const=True, pointer=True), const=True, pointer=True)
+        self.assertEqual("const uint8* const*", left_w.write_str(C.declaration(t_const_ptr_ptr)))
+        self.assertEqual("const uint8 *const *", right_w.write_str(C.declaration(t_const_ptr_ptr)))
+        self.assertEqual("const uint8 * const *", mid_w.write_str(C.declaration(t_const_ptr_ptr)))
+
+        v_const_ptr_ptr = C.variable("p", t_const_ptr_ptr)
+        self.assertEqual("const uint8* const* p;", left_w.write_str(C.declaration_statement(v_const_ptr_ptr)))
+        self.assertEqual("const uint8 *const *p;", right_w.write_str(C.declaration_statement(v_const_ptr_ptr)))
+
+        with self.assertRaises(ValueError):
+            C.variable("bad", "int", pointer=-1)
+
+
+class TestFunctionPointersInlineVariadicAndBitFields(unittest.TestCase):
+
+    def test_function_pointers_in_all_contexts(self):
+        C = cfile.CFactory()
+        left_w = cfile.Writer(cfile.StyleOptions(pointer_alignment=style.Alignment.LEFT))
+        right_w = cfile.Writer(cfile.StyleOptions(pointer_alignment=style.Alignment.RIGHT))
+
+        read_fp_type = C.function_pointer(
+            return_type="Std_ReturnType",
+            params=[C.variable("data", "uint8", pointer=True)],
+        )
+        td = C.typedef("Rte_Read_Fn", read_fp_type)
+        self.assertEqual(
+            "typedef Std_ReturnType (*Rte_Read_Fn)(uint8* data);",
+            left_w.write_str(C.declaration_statement(td)),
+        )
+        self.assertEqual(
+            "typedef Std_ReturnType (*Rte_Read_Fn)(uint8 *data);",
+            right_w.write_str(C.declaration_statement(td)),
+        )
+
+        # Variable, const function pointer, array of function pointers
+        handler = C.function_pointer("handler", "void", params=[C.variable("ctx", "void", pointer=True)])
+        self.assertEqual("void (*handler)(void* ctx);", left_w.write_str(C.declaration_statement(handler)))
+
+        const_handler = C.function_pointer("handler", "void", const=True)
+        self.assertEqual("void (* const handler)(void);", left_w.write_str(C.declaration_statement(const_handler)))
+        self.assertEqual("void (*const handler)(void);", right_w.write_str(C.declaration_statement(const_handler)))
+
+        table_var = C.variable("handlers", C.function_pointer(return_type="void"), array=4)
+        self.assertEqual("void (*handlers[4])(void);", left_w.write_str(C.declaration_statement(table_var)))
+
+        # Pointer return type
+        ret_ptr_fp = C.function_pointer("alloc", C.type("uint8", pointer=True), params=[C.variable("sz", "size_t")])
+        self.assertEqual("uint8* (*alloc)(size_t sz);", left_w.write_str(C.declaration_statement(ret_ptr_fp)))
+        self.assertEqual("uint8 *(*alloc)(size_t sz);", right_w.write_str(C.declaration_statement(ret_ptr_fp)))
+
+        # Struct members (both via struct_member and direct FunctionPointer)
+        cds = C.struct("Rte_CDS_Swc", members=[
+            C.struct_member(
+                "Read_Speed",
+                C.function_pointer(return_type="Std_ReturnType", params=[C.variable("data", "uint16", pointer=True)]),
+            ),
+            C.function_pointer("Write_Cmd", "Std_ReturnType", params=[C.variable("cmd", "uint8")]),
+        ])
+        expected_cds = "\n".join([
+            "struct Rte_CDS_Swc",
+            "{",
+            "    Std_ReturnType (*Read_Speed)(uint16* data);",
+            "    Std_ReturnType (*Write_Cmd)(uint8 cmd);",
+            "};",
+        ])
+        self.assertEqual(expected_cds, left_w.write_str(C.declaration_statement(cds)))
+
+        # Function parameter
+        reg_fn = C.function("register_cb", "void", params=[handler])
+        self.assertEqual(
+            "void register_cb(void (*handler)(void* ctx));",
+            left_w.write_str(C.declaration_statement(reg_fn)),
+        )
+
+    def test_inline_and_variadic_functions(self):
+        C = cfile.CFactory()
+        writer = cfile.Writer(cfile.StyleOptions(break_before_braces=style.BreakBeforeBraces.ATTACH))
+
+        read_u16 = C.function(
+            "read_u16",
+            "uint16",
+            static=True,
+            inline=True,
+            params=[C.variable("buf", C.type("uint8", const=True), pointer=True)],
+        )
+        body = C.sequence(C.return_statement("((uint16)buf[0] << 8U) | buf[1]"))
+        expected_inline = "\n".join([
+            "static inline uint16 read_u16(const uint8* buf) {",
+            "    return ((uint16)buf[0] << 8U) | buf[1];",
+            "}",
+        ])
+        self.assertEqual(expected_inline, writer.write_str(C.declaration(read_u16, body)))
+
+        log_fn = C.function(
+            "log_msg",
+            "int",
+            params=[C.variable("fmt", C.type("char", const=True), pointer=True)],
+            variadic=True,
+        )
+        self.assertEqual("int log_msg(const char* fmt, ...);", writer.write_str(C.declaration_statement(log_fn)))
+        self.assertEqual('log_msg("x=%d", 42)', writer.write_str(C.fn_call(log_fn, [C.str_literal("x=%d"), 42])))
+        with self.assertRaises(ValueError):
+            C.fn_call(log_fn)
+
+        c23_var = C.function("any_args", "void", variadic=True)
+        self.assertEqual("void any_args(...);", writer.write_str(C.declaration_statement(c23_var)))
+
+    def test_struct_and_union_bit_fields(self):
+        C = cfile.CFactory()
+        writer = cfile.Writer(cfile.StyleOptions(break_before_braces=style.BreakBeforeBraces.ATTACH))
+        flags = C.struct("flags_t", members=[
+            C.struct_member("enabled", "uint32", bit_width=1),
+            C.struct_member("priority", "uint32", bit_width=3),
+            C.struct_member("reserved", "uint32", bit_width=28),
+        ])
+        expected = "\n".join([
+            "struct flags_t {",
+            "    uint32 enabled : 1;",
+            "    uint32 priority : 3;",
+            "    uint32 reserved : 28;",
+            "};",
+        ])
+        self.assertEqual(expected, writer.write_str(C.declaration_statement(flags)))
+
+        with self.assertRaises(ValueError):
+            C.struct_member("bad_ptr", "uint32", pointer=True, bit_width=1)
+        with self.assertRaises(ValueError):
+            C.struct_member("bad_arr", "uint32", array=2, bit_width=1)
+        with self.assertRaises(ValueError):
+            C.struct_member("bad_neg", "uint32", bit_width=-1)
+
+
+class TestMacrosAndHeaderErgonomics(unittest.TestCase):
+
+    def test_function_like_and_multiline_define_directives(self):
+        C = cfile.CFactory()
+        writer = cfile.Writer()
+
+        fn_macro = C.define_directive(
+            "Rte_IsAvailable_Frame_temp",
+            "((((data)->availabilityBitfield[0]) & (1U << 0U)) != 0U)",
+            params=["data"],
+        )
+        self.assertEqual(
+            "#define Rte_IsAvailable_Frame_temp(data) ((((data)->availabilityBitfield[0]) & (1U << 0U)) != 0U)",
+            writer.write_str(fn_macro),
+        )
+
+        empty_params = C.define_directive("NOOP", "((void)0)", params=[])
+        self.assertEqual("#define NOOP() ((void)0)", writer.write_str(empty_params))
+
+        multi = C.define_directive(
+            "Rte_SetAvailable_Frame_temp",
+            [
+                "((data)->availabilityBitfield[0] = ((available) ?",
+                "    (uint8)((data)->availabilityBitfield[0] | (uint8)(1U << 0U)) :",
+                "    (uint8)((data)->availabilityBitfield[0] & (uint8)(~(1U << 0U)))))",
+            ],
+            params=["data", "available"],
+        )
+        expected_multi = "\n".join([
+            "#define Rte_SetAvailable_Frame_temp(data, available) \\",
+            "    ((data)->availabilityBitfield[0] = ((available) ? \\",
+            "        (uint8)((data)->availabilityBitfield[0] | (uint8)(1U << 0U)) : \\",
+            "        (uint8)((data)->availabilityBitfield[0] & (uint8)(~(1U << 0U)))))",
+        ])
+        self.assertEqual(expected_multi, writer.write_str(multi))
+
+        # Newline-delimited string produces the exact same output
+        multi_str = C.define_directive(
+            "Rte_SetAvailable_Frame_temp",
+            "((data)->availabilityBitfield[0] = ((available) ?\n"
+            "    (uint8)((data)->availabilityBitfield[0] | (uint8)(1U << 0U)) :\n"
+            "    (uint8)((data)->availabilityBitfield[0] & (uint8)(~(1U << 0U)))))",
+            params=["data", "available"],
+        )
+        self.assertEqual(expected_multi, writer.write_str(multi_str))
+
+        # Single-line Element right-hand side (FunctionCall)
+        call_macro = C.define_directive(
+            "Rte_Read_P_DE",
+            C.fn_call("Rte_Read_Swc_P_DE", ["data"]),
+            params=["data"],
+        )
+        self.assertEqual(
+            "#define Rte_Read_P_DE(data) Rte_Read_Swc_P_DE(data)",
+            writer.write_str(call_macro),
+        )
+
+        # Multi-line do { ... } while (0) macro wrapper via Element (trailing ';' omitted)
+        safe_free = C.define_directive(
+            "SAFE_FREE",
+            C.do_while(
+                C.sequence([
+                    C.statement(C.fn_call("free", "ptr")),
+                    C.statement(C.assignment("(ptr)", "NULL")),
+                ]),
+                0,
+            ),
+            params=["ptr"],
+        )
+        attach_w = cfile.Writer(cfile.StyleOptions(break_before_braces=style.BreakBeforeBraces.ATTACH))
+        expected_safe_free_attach = "\n".join([
+            "#define SAFE_FREE(ptr) \\",
+            "    do { \\",
+            "        free(ptr); \\",
+            "        (ptr) = NULL; \\",
+            "    } while (0)",
+        ])
+        self.assertEqual(expected_safe_free_attach, attach_w.write_str(safe_free))
+
+        expected_safe_free_allman = "\n".join([
+            "#define SAFE_FREE(ptr) \\",
+            "    do \\",
+            "    { \\",
+            "        free(ptr); \\",
+            "        (ptr) = NULL; \\",
+            "    } \\",
+            "    while (0)",
+        ])
+        self.assertEqual(expected_safe_free_allman, writer.write_str(safe_free))
+
+    def test_extern_body_and_header_guard(self):
+        C = cfile.CFactory()
+        body = C.sequence(C.declaration_statement(C.function("init", "void")))
+
+        allman_w = cfile.Writer(cfile.StyleOptions(break_before_braces=style.BreakBeforeBraces.ALLMAN))
+        attach_w = cfile.Writer(cfile.StyleOptions(break_before_braces=style.BreakBeforeBraces.ATTACH))
+
+        ext = C.extern("C", body)
+        self.assertEqual(
+            'extern "C"\n{\n    void init(void);\n}',
+            allman_w.write_str(ext),
+        )
+        self.assertEqual(
+            'extern "C" {\n    void init(void);\n}',
+            attach_w.write_str(ext),
+        )
+
+        header = C.header_guard("MY_API_H", body, extern_c=True)
+        expected_header = "\n".join([
+            "#ifndef MY_API_H",
+            "#define MY_API_H",
+            "",
+            "#ifdef __cplusplus",
+            'extern "C" {',
+            "#endif",
+            "",
+            "void init(void);",
+            "",
+            "#ifdef __cplusplus",
+            "}",
+            '#endif // extern "C"',
+            "",
+            "#endif // MY_API_H",
+        ])
+        self.assertEqual(expected_header, allman_w.write_str(header))
+
+
 if __name__ == '__main__':
     unittest.main()

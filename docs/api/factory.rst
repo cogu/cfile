@@ -56,7 +56,9 @@ Variables, Functions & Declarations
    * - :meth:`~cfile.factory.CFactory.variable`
      - Creates a C variable entity.
    * - :meth:`~cfile.factory.CFactory.function`
-     - Creates a C function entity.
+     - Creates a C function entity (with optional ``inline`` and ``variadic`` support).
+   * - :meth:`~cfile.factory.CFactory.function_pointer`
+     - Creates a C function pointer type or named declarator (e.g. ``void (*handler)(void* ctx)``).
    * - :meth:`~cfile.factory.CFactory.declaration`
      - Wraps a variable, function, struct, or typedef to emit its full C declaration.
    * - :meth:`~cfile.factory.CFactory.declaration_statement`
@@ -178,7 +180,11 @@ Preprocessor Directives
    * - :meth:`~cfile.factory.CFactory.pragma_directive`
      - Creates a ``#pragma [tokens]`` directive.
    * - :meth:`~cfile.factory.CFactory.extern`
-     - Creates an ``extern "<language>"`` linkage specification.
+     - Creates an ``extern "<language>"`` linkage specification (with optional braced body).
+   * - :meth:`~cfile.factory.CFactory.extern_c_guard`
+     - Wraps a header body in ``#ifdef __cplusplus`` / ``extern "C"`` guards.
+   * - :meth:`~cfile.factory.CFactory.header_guard`
+     - Creates a complete include-guarded header sequence (optionally with ``extern "C"`` guards).
 
 Class Reference
 ---------------

@@ -107,6 +107,7 @@ class Writer(Formatter):
             "EnumMember": self._write_enum_member_usage,
             "Variable": self._write_variable_usage,
             "Function": self._write_function_usage,
+            "FunctionPointer": self._write_function_pointer_usage,
             "Declaration": self._write_declaration,
             "MultiDeclaration": self._write_multi_declaration,
             "Assignment": self._write_assignment,
@@ -169,12 +170,13 @@ class Writer(Formatter):
         self._write_sequence(sequence)
         self._close()
 
-    def write_str(self, sequence: core.Sequence, trim_end: bool = True) -> str:
+    def write_str(self, elem: core.Sequence | core.Element, trim_end: bool = True) -> str:
         """
-        Writes a sequence of C code elements to a string using the configured format style.
+        Writes a :class:`~cfile.core.Sequence` or single :class:`~cfile.core.Element`
+        to a string using the configured format style.
 
         Args:
-            sequence: The code sequence to render.
+            elem: The code sequence or single element to render.
             trim_end: When ``True`` (the default), removes the trailing newline ``"\\n"``
                 at the end of the rendered output so the returned string can be passed
                 directly to ``print()`` without producing an extra blank line. Set to
@@ -183,11 +185,15 @@ class Writer(Formatter):
         Returns:
             The rendered C source code as a string.
         """
-        assert isinstance(sequence, core.Sequence)
+        if not isinstance(elem, (core.Sequence, core.Element)):
+            raise TypeError(f"Expected Sequence or Element, got {str(type(elem))}")
         self._str_open()
         self._pp_stack = []
         self._next_ifndef_is_guard = False
-        self._write_sequence(sequence)
+        if isinstance(elem, core.Sequence):
+            self._write_sequence(elem)
+        else:
+            self._write_element(elem)
         assert isinstance(self.fh, StringIO)
         value = self.fh.getvalue()
         return value.removesuffix("\n") if trim_end else value
@@ -292,7 +298,9 @@ class Writer(Formatter):
             isinstance(elem, core.IfndefDirective)
             and isinstance(next_elem, core.DefineDirective)
             and next_elem.left == elem.identifier
+            and next_elem.params is None
             and next_elem.right is None
+            and next_elem.right_elem is None
         )
 
     def _write_case_element_in_sequence(self,
@@ -470,6 +478,8 @@ class Writer(Formatter):
             self._write_union_declaration(elem.element)
         elif isinstance(elem.element, core.Enum):
             self._write_enum_declaration(elem.element)
+        elif isinstance(elem.element, core.FunctionPointer):
+            self._write_function_pointer_declaration(elem.element)
         elif isinstance(elem.element, core.Variable):
             self._write_variable_declaration(elem.element)
         elif isinstance(elem.element, core.Function):
@@ -506,22 +516,23 @@ class Writer(Formatter):
     def _write_secondary_variable_declarator(self, elem: core.Variable) -> None:
         result = ""
         if elem.pointer:
-            if elem.const:
+            stars = "*" * elem.pointer
+            quals = self._format_qualifiers(elem.const, elem.volatile)
+            if quals:
                 if self.style.space_around_pointer_qualifiers == c_style.SpaceLocation.DEFAULT:
                     if self.style.pointer_alignment == c_style.Alignment.RIGHT:
-                        result += "*const "
+                        result += f"{stars}{quals} "
                     else:
-                        result += "* const "
+                        result += f"{stars} {quals} "
                 else:
                     raise NotImplementedError("Only default space location supported for pointer qualifiers")
             else:
                 if self.style.pointer_alignment == c_style.Alignment.MIDDLE:
-                    result += "* "
+                    result += f"{stars} "
                 else:
-                    result += "*"
+                    result += stars
         result += elem.name
-        if elem.array is not None:
-            result += f"[{elem.array}]"
+        result += self._format_array_suffix(elem.array)
         self._write(result)
 
     def _write_initializer(self, value: Any) -> None:
@@ -576,7 +587,132 @@ class Writer(Formatter):
         """
         self._write(self._format_type(elem))
 
+    def _format_qualifiers(self, const: bool, volatile: bool) -> str:
+        parts: list[str] = []
+        handled = {"const": False, "volatile": False}
+        for qualifier in self.style.type_qualifier_order:
+            if qualifier == "const":
+                handled["const"] = True
+                if const:
+                    parts.append("const")
+            elif qualifier == "volatile":
+                handled["volatile"] = True
+                if volatile:
+                    parts.append("volatile")
+        if const and not handled["const"]:
+            raise RuntimeError("Used qualifier 'const' not part of selected qualifier_order list")
+        if volatile and not handled["volatile"]:
+            raise RuntimeError("Used qualifier 'volatile' not part of selected qualifier_order list")
+        return " ".join(parts)
+
+    def _format_array_suffix(self, array: core.ArraySpec) -> str:
+        if array is None:
+            return ""
+        if isinstance(array, (int, str)):
+            return f"[{array}]"
+        if len(array) == 0:
+            return "[]"
+        return "".join("[]" if dim is None or dim == "" else f"[{dim}]" for dim in array)
+
+    def _write_data_type_ref(self, data_type: core.DataType | core.Declaration) -> None:
+        if isinstance(data_type, core.Type):
+            self._write_type_declaration(data_type)
+        elif isinstance(data_type, core.Struct):
+            self._write_struct_usage(data_type)
+        elif isinstance(data_type, core.Union):
+            self._write_union_usage(data_type)
+        elif isinstance(data_type, core.Enum):
+            self._write_enum_usage(data_type)
+        elif isinstance(data_type, core.Declaration):
+            self._write_declaration(data_type)
+        elif isinstance(data_type, core.TypeDef):
+            self._write_typedef_usage(data_type)
+        else:
+            raise NotImplementedError(str(type(data_type)))
+
+    def _format_pointer_and_name(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+                                 base_type: core.DataType | core.Declaration,
+                                 name: str,
+                                 const: bool,
+                                 volatile: bool,
+                                 pointer: int,
+                                 array: core.ArraySpec,
+                                 bit_width: int | None = None) -> str:
+        result = ""
+        base_ends_with_ptr = isinstance(base_type, core.Type) and base_type.pointer > 0
+        if pointer:
+            stars = "*" * pointer
+            quals = self._format_qualifiers(const, volatile)
+            if quals:
+                if self.style.space_around_pointer_qualifiers != c_style.SpaceLocation.DEFAULT:
+                    raise NotImplementedError("Only default space location supported for pointer qualifiers")
+                if self.style.pointer_alignment == c_style.Alignment.LEFT:
+                    result += f"{stars} {quals} "
+                elif self.style.pointer_alignment == c_style.Alignment.RIGHT:
+                    result += f"{stars}{quals} " if base_ends_with_ptr else f" {stars}{quals} "
+                elif self.style.pointer_alignment == c_style.Alignment.MIDDLE:
+                    result += f"{stars} {quals} " if base_ends_with_ptr else f" {stars} {quals} "
+                else:
+                    raise ValueError(self.style.pointer_alignment)
+            else:
+                if self.style.pointer_alignment == c_style.Alignment.LEFT:
+                    result += f"{stars} "
+                elif self.style.pointer_alignment == c_style.Alignment.RIGHT:
+                    result += stars if base_ends_with_ptr else f" {stars}"
+                elif self.style.pointer_alignment == c_style.Alignment.MIDDLE:
+                    result += f"{stars} " if base_ends_with_ptr else f" {stars} "
+                else:
+                    raise ValueError(self.style.pointer_alignment)
+        elif not (base_ends_with_ptr and self.style.pointer_alignment == c_style.Alignment.RIGHT):
+            result += " "
+        result += name
+        result += self._format_array_suffix(array)
+        if bit_width is not None:
+            result += f" : {bit_width}"
+        return result
+
+    def _write_declarator(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+                          base_type: core.DataType | core.Declaration,
+                          name: str,
+                          const: bool,
+                          volatile: bool,
+                          pointer: int,
+                          array: core.ArraySpec,
+                          bit_width: int | None = None) -> None:
+        if isinstance(base_type, core.FunctionPointer):
+            self._write_function_pointer_declaration(
+                base_type,
+                name=name,
+                extra_const=const,
+                extra_volatile=volatile,
+                extra_pointer=pointer,
+                extra_array=array,
+            )
+            return
+        if not pointer:
+            extra_const = const and not (isinstance(base_type, core.Type) and base_type.const)
+            extra_volatile = volatile and not (isinstance(base_type, core.Type) and base_type.volatile)
+            quals = self._format_qualifiers(extra_const, extra_volatile)
+            if quals:
+                self._write(f"{quals} ")
+        self._write_data_type_ref(base_type)
+        self._write(self._format_pointer_and_name(base_type, name, const, volatile, pointer, array, bit_width))
+
     def _format_type(self, elem: core.Type) -> str:
+        if isinstance(elem.base_type, core.Type) and elem.base_type.pointer > 0:
+            inner = self._format_type(elem.base_type)
+            quals = self._format_qualifiers(elem.const, elem.volatile)
+            stars = "*" * elem.pointer
+            if quals:
+                if self.style.pointer_alignment == c_style.Alignment.LEFT:
+                    return f"{inner} {quals}{stars}"
+                if self.style.pointer_alignment == c_style.Alignment.RIGHT:
+                    return f"{inner}{quals} {stars}" if stars else f"{inner}{quals}"
+                if self.style.pointer_alignment == c_style.Alignment.MIDDLE:
+                    return f"{inner} {quals} {stars}" if stars else f"{inner} {quals}"
+                raise ValueError(self.style.pointer_alignment)
+            return f"{inner}{stars}"
+
         parts = []
         handled = {"const": False,
                    "volatile": False,
@@ -604,12 +740,13 @@ class Writer(Formatter):
         else:
             result += self._format_type(elem.base_type)
         if elem.pointer:
+            stars = "*" * elem.pointer
             if self.style.pointer_alignment == c_style.Alignment.LEFT:
-                result += "*"
+                result += stars
             elif self.style.pointer_alignment == c_style.Alignment.RIGHT:
-                result += " *"
+                result += f" {stars}"
             elif self.style.pointer_alignment == c_style.Alignment.MIDDLE:
-                result += " *"
+                result += f" {stars}"
         return result
 
     def _write_variable_usage(self, elem: core.Variable) -> None:
@@ -626,55 +763,14 @@ class Writer(Formatter):
             self._write("static ")
         if elem.extern:
             self._write("extern ")
-        if isinstance(elem.data_type, core.Type):
-            self._write_type_declaration(elem.data_type)
-        elif isinstance(elem.data_type, core.Struct):
-            self._write_struct_usage(elem.data_type)
-        elif isinstance(elem.data_type, core.Union):
-            self._write_union_usage(elem.data_type)
-        elif isinstance(elem.data_type, core.Enum):
-            self._write_enum_usage(elem.data_type)
-        elif isinstance(elem.data_type, core.Declaration):
-            self._write_declaration(elem.data_type)
-        elif isinstance(elem.data_type, core.TypeDef):
-            self._write_typedef_usage(elem.data_type)
-        else:
-            raise NotImplementedError(str(type(elem.data_type)))
-        result = ""
-        if elem.pointer:
-            if elem.const:
-                if self.style.space_around_pointer_qualifiers == c_style.SpaceLocation.DEFAULT:
-                    if self.style.pointer_alignment == c_style.Alignment.LEFT:
-                        result += "* const "
-                    elif self.style.pointer_alignment == c_style.Alignment.RIGHT:
-                        result += "*const "
-                    elif self.style.pointer_alignment == c_style.Alignment.MIDDLE:
-                        result += " * const "
-                    else:
-                        raise ValueError(self.style.pointer_alignment)
-                else:
-                    raise NotImplementedError("Only default space location supported for pointer qualifiers")
-            else:
-                if self.style.pointer_alignment == c_style.Alignment.LEFT:
-                    result += "* "
-                elif self.style.pointer_alignment == c_style.Alignment.RIGHT:
-                    if isinstance(elem.data_type, core.Type) and elem.data_type.pointer:
-                        result += "*"
-                    else:
-                        result += " *"
-                elif self.style.pointer_alignment == c_style.Alignment.MIDDLE:
-                    result += " * "
-                else:
-                    raise ValueError(self.style.pointer_alignment)
-        elif isinstance(elem.data_type, core.Type):
-            if not (elem.data_type.pointer and self.style.pointer_alignment == c_style.Alignment.RIGHT):
-                result += " "
-        else:
-            result += " "
-        result += elem.name
-        if elem.array is not None:
-            result += f"[{elem.array}]"
-        self._write(result)
+        self._write_declarator(
+            elem.data_type,
+            elem.name,
+            elem.const,
+            elem.volatile,
+            elem.pointer,
+            elem.array,
+        )
 
     def _write_typedef_usage(self, elem: core.TypeDef) -> None:
         """
@@ -688,59 +784,72 @@ class Writer(Formatter):
         """
         Writes typedef declaration
         """
-        self._write("typedef ")
-
-        if elem.const and not elem.pointer:
-            self._write("const ")
-        if isinstance(elem.base_type, core.Type):
-            self._write_type_declaration(elem.base_type)
-        elif isinstance(elem.base_type, core.Struct):
-            self._write_struct_usage(elem.base_type)
-        elif isinstance(elem.base_type, core.Union):
-            self._write_union_usage(elem.base_type)
-        elif isinstance(elem.base_type, core.Enum):
-            self._write_enum_usage(elem.base_type)
-        elif isinstance(elem.base_type, core.Declaration):
-            self._write_declaration(elem.base_type)
-        elif isinstance(elem.base_type, core.TypeDef):
-            self._write_typedef_usage(elem.base_type)
-        else:
-            raise NotImplementedError(str(type(elem.base_type)))
-        result = ""
-        if elem.pointer:
-            if elem.const:
-                if self.style.space_around_pointer_qualifiers == c_style.SpaceLocation.DEFAULT:
-                    if self.style.pointer_alignment == c_style.Alignment.LEFT:
-                        result += "* const "
-                    elif self.style.pointer_alignment == c_style.Alignment.RIGHT:
-                        result += "*const "
-                    elif self.style.pointer_alignment == c_style.Alignment.MIDDLE:
-                        result += " * const "
-                    else:
-                        raise ValueError(self.style.pointer_alignment)
-                else:
-                    raise NotImplementedError("Only default space location supported for pointer qualifiers")
-            else:
-                if self.style.pointer_alignment == c_style.Alignment.LEFT:
-                    result += "* "
-                elif self.style.pointer_alignment == c_style.Alignment.RIGHT:
-                    if isinstance(elem.base_type, core.Type) and elem.base_type.pointer:
-                        result += "*"
-                    else:
-                        result += " *"
-                elif self.style.pointer_alignment == c_style.Alignment.MIDDLE:
-                    result += " * "
-                else:
-                    raise ValueError(self.style.pointer_alignment)
-        else:
-            if not ((isinstance(elem.base_type, core.Type) and elem.base_type.pointer) and (
-                    self.style.pointer_alignment == c_style.Alignment.RIGHT)):
-                result += " "
         assert elem.name is not None
-        result += elem.name
-        if elem.array is not None:
-            result += f"[{elem.array}]"
-        self._write(result)
+        self._write("typedef ")
+        self._write_declarator(
+            elem.base_type,
+            elem.name,
+            elem.const,
+            elem.volatile,
+            elem.pointer,
+            elem.array,
+        )
+
+    def _write_function_pointer_usage(self, elem: core.FunctionPointer) -> None:
+        """
+        Writes function pointer identifier name
+        """
+        if not elem.name:
+            raise ValueError("FunctionPointer without name detected")
+        self._write(elem.name)
+
+    def _write_function_pointer_declaration(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+                                            elem: core.FunctionPointer,
+                                            name: str | None = None,
+                                            extra_const: bool = False,
+                                            extra_volatile: bool = False,
+                                            extra_pointer: int = 0,
+                                            extra_array: core.ArraySpec = None) -> None:
+        """
+        Writes function pointer declaration
+        """
+        decl_name = name if name is not None else elem.name
+        if not decl_name:
+            raise ValueError("FunctionPointer declaration requires a name")
+        self._write_data_type_ref(elem.return_type)
+        ret_ends_with_ptr = isinstance(elem.return_type, core.Type) and elem.return_type.pointer > 0
+        if not (ret_ends_with_ptr and self.style.pointer_alignment == c_style.Alignment.RIGHT):
+            self._write(" ")
+        stars = "*" * (1 + extra_pointer)
+        quals = self._format_qualifiers(elem.const or extra_const, elem.volatile or extra_volatile)
+        arr_str = self._format_array_suffix(extra_array if extra_array is not None else elem.array)
+        if quals:
+            if self.style.pointer_alignment == c_style.Alignment.RIGHT:
+                self._write(f"({stars}{quals} {decl_name}{arr_str})(")
+            else:
+                self._write(f"({stars} {quals} {decl_name}{arr_str})(")
+        else:
+            self._write(f"({stars}{decl_name}{arr_str})(")
+        self._write_param_list(elem.params, elem.variadic)
+        self._write(")")
+
+    def _write_param_list(self,
+                          params: list[core.Variable | core.FunctionPointer],
+                          variadic: bool) -> None:
+        if len(params):
+            for i, param in enumerate(params):
+                if i:
+                    self._write(", ")
+                if isinstance(param, core.Variable):
+                    self._write_variable_declaration(param)
+                else:
+                    self._write_function_pointer_declaration(param)
+            if variadic:
+                self._write(", ...")
+        elif variadic:
+            self._write("...")
+        else:
+            self._write("void")
 
     def _write_function_usage(self, elem: core.Function) -> None:
         """
@@ -758,26 +867,15 @@ class Writer(Formatter):
             self._write("extern ")
         if elem.static:
             self._write("static ")
-        if isinstance(elem.return_type, core.Type):
-            self._write_type_declaration(elem.return_type)
-        elif isinstance(elem.return_type, core.Struct):
-            self._write_struct_usage(elem.return_type)
-        elif isinstance(elem.return_type, core.Union):
-            self._write_union_usage(elem.return_type)
-        elif isinstance(elem.return_type, core.Enum):
-            self._write_enum_usage(elem.return_type)
-        elif isinstance(elem.return_type, core.TypeDef):
-            self._write_typedef_usage(elem.return_type)
+        if elem.inline:
+            self._write("inline ")
+        self._write_data_type_ref(elem.return_type)
+        ret_ends_with_ptr = isinstance(elem.return_type, core.Type) and elem.return_type.pointer > 0
+        if ret_ends_with_ptr and self.style.pointer_alignment == c_style.Alignment.RIGHT:
+            self._write(f"{elem.name}(")
         else:
-            raise NotImplementedError(str(type(elem.return_type)))
-        self._write(f" {elem.name}(")
-        if len(elem.params):
-            for i, param in enumerate(elem.params):
-                if i:
-                    self._write(", ")
-                self._write_variable_declaration(param)
-        else:
-            self._write("void")
+            self._write(f" {elem.name}(")
+        self._write_param_list(elem.params, elem.variadic)
         self._write(")")
 
     def _write_block(self, elem: core.Sequence) -> None:
@@ -1162,58 +1260,22 @@ class Writer(Formatter):
             self._write(" = ")
             self._write_expression(elem.value)
 
-    def _write_struct_member(self, elem: core.StructMember) -> None:
+    def _write_struct_member(self, elem: core.StructMember | core.FunctionPointer) -> None:
         """
-        Writes struct member
+        Writes struct or union member
         """
-        if isinstance(elem.data_type, core.Type):
-            self._write_type_declaration(elem.data_type)
-        elif isinstance(elem.data_type, core.Struct):
-            self._write_struct_usage(elem.data_type)
-        elif isinstance(elem.data_type, core.Union):
-            self._write_union_usage(elem.data_type)
-        elif isinstance(elem.data_type, core.Enum):
-            self._write_enum_usage(elem.data_type)
-        elif isinstance(elem.data_type, core.Declaration):
-            self._write_declaration(elem.data_type)
-        elif isinstance(elem.data_type, core.TypeDef):
-            self._write_typedef_usage(elem.data_type)
-        else:
-            raise NotImplementedError(str(type(elem.data_type)))
-        result = ""
-        if elem.pointer:
-            if elem.const:
-                if self.style.space_around_pointer_qualifiers == c_style.SpaceLocation.DEFAULT:
-                    if self.style.pointer_alignment == c_style.Alignment.LEFT:
-                        result += "* const "
-                    elif self.style.pointer_alignment == c_style.Alignment.RIGHT:
-                        result += "*const "
-                    elif self.style.pointer_alignment == c_style.Alignment.MIDDLE:
-                        result += " * const "
-                    else:
-                        raise ValueError(self.style.pointer_alignment)
-                else:
-                    raise NotImplementedError("Only default space location supported for pointer qualifiers")
-            else:
-                if self.style.pointer_alignment == c_style.Alignment.LEFT:
-                    result += "* "
-                elif self.style.pointer_alignment == c_style.Alignment.RIGHT:
-                    if isinstance(elem.data_type, core.Type) and elem.data_type.pointer:
-                        result += "*"
-                    else:
-                        result += " *"
-                elif self.style.pointer_alignment == c_style.Alignment.MIDDLE:
-                    result += " * "
-                else:
-                    raise ValueError(self.style.pointer_alignment)
-        else:
-            if not (isinstance(elem.data_type, core.Type) and elem.data_type.pointer and (
-                    self.style.pointer_alignment == c_style.Alignment.RIGHT)):
-                result += " "
-        result += elem.name
-        if elem.array is not None:
-            result += f"[{elem.array}]"
-        self._write(result)
+        if isinstance(elem, core.FunctionPointer):
+            self._write_function_pointer_declaration(elem)
+            return
+        self._write_declarator(
+            elem.data_type,
+            elem.name,
+            elem.const,
+            elem.volatile,
+            elem.pointer,
+            elem.array,
+            elem.bit_width,
+        )
 
 # Preprocessor directives
 
@@ -1237,12 +1299,50 @@ class Writer(Formatter):
 
         pp_width = self.indent_width if self.style.pp_indent_width < 0 else self.style.pp_indent_width
         spaces = " " * (depth * pp_width)
+
+        if isinstance(elem, core.DefineDirective):
+            define_lines: list[str] | None = None
+            if elem.right_elem is not None:
+                sub_writer = Writer(self.style)
+                rendered = sub_writer.write_str(elem.right_elem)
+                if isinstance(elem.right_elem, core.DoWhileStatement) and rendered.endswith(";"):
+                    rendered = rendered[:-1]
+                define_lines = rendered.splitlines() if rendered else [""]
+            elif elem.right_lines is not None and len(elem.right_lines) > 1:
+                define_lines = elem.right_lines
+
+            if define_lines is not None:
+                self._write_define_lines(elem.signature, define_lines, spaces)
+                return
+
+        self._write_pp_line(elem.text, spaces)
+
+    def _write_pp_line(self, text: str, spaces: str) -> None:
         if self.style.indent_pp_directives == c_style.PPDirectiveIndent.AFTER_HASH:
-            self._write(f"#{spaces}{elem.text}")
+            self._write(f"#{spaces}{text}")
         elif self.style.indent_pp_directives == c_style.PPDirectiveIndent.BEFORE_HASH:
-            self._write(f"{spaces}#{elem.text}")
+            self._write(f"{spaces}#{text}")
         else:
-            self._write(f"#{elem.text}")
+            self._write(f"#{text}")
+
+    def _write_define_lines(self, signature: str, lines: list[str], spaces: str) -> None:
+        if len(lines) == 1:
+            self._write_pp_line(f"define {signature} {lines[0]}", spaces)
+            return
+        self._write_pp_line(f"define {signature} \\", spaces)
+        cont_indent = self.indentation_char * self.indent_width
+        for idx, line in enumerate(lines):
+            self._eol()
+            suffix = " \\" if idx < len(lines) - 1 else ""
+            self._write(f"{cont_indent}{line}{suffix}")
 
     def _write_extern(self, elem: core.Extern) -> None:
         self._write(f'extern "{elem.language}"')
+        if elem.body is not None:
+            if self.style.brace_wrapping.after_extern_block:
+                self._eol()
+                self._start_line()
+                self._write_block(elem.body)
+            else:
+                self._write(" ")
+                self._write_block(elem.body)

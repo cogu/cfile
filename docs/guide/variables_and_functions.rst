@@ -64,3 +64,19 @@ Output:
 
 .. literalinclude:: ../../examples/expected/functions.c
    :language: c
+
+Function Pointers, ``inline`` & Variadic Functions
+--------------------------------------------------
+
+Use :meth:`~cfile.factory.CFactory.function_pointer` to declare function pointer typedefs, struct
+members, variables, or function parameters. Use ``inline=True`` and ``variadic=True`` on
+:meth:`~cfile.factory.CFactory.function` for C99 ``inline`` helpers and variadic signatures:
+
+.. literalinclude:: ../../examples/function_pointers.py
+   :language: python
+   :start-at: import cfile
+
+Output:
+
+.. literalinclude:: ../../examples/expected/function_pointers.c
+   :language: c

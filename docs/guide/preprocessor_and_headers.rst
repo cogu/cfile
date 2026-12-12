@@ -37,3 +37,20 @@ Output:
 
 .. literalinclude:: ../../examples/expected/preprocessor_directives.c
    :language: c
+
+Header Guard Helper & Multi-Line Function-Like Macros
+-----------------------------------------------------
+
+Use :meth:`~cfile.factory.CFactory.header_guard` (with ``extern_c=True``) to eliminate manual
+include-guard and ``#ifdef __cplusplus`` boilerplate, and pass ``params`` and a list of lines (or a
+newline-delimited string) to :meth:`~cfile.factory.CFactory.define_directive` for multi-line
+``\``-continued function-like macros:
+
+.. literalinclude:: ../../examples/macros_and_headers.py
+   :language: python
+   :start-at: import cfile
+
+Output:
+
+.. literalinclude:: ../../examples/expected/macros_and_headers.c
+   :language: c
