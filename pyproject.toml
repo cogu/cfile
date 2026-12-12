@@ -21,6 +21,9 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+cfile = ["py.typed"]
+
 [tool.setuptools.dynamic]
 version = {attr = "cfile.__version__"}
 

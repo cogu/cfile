@@ -2,6 +2,7 @@
 Factory classes
 """
 from collections import namedtuple
+from collections.abc import Mapping, Sequence as PySequence
 from typing import Union, Any
 from cfile import core
 
@@ -60,7 +61,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
         return core.Whitespace(width)
 
     def line_comment(self,
-                     text: str | list[str],
+                     text: str | PySequence[str],
                      padding: int = 1,
                      margin: int = 1,
                      absolute: bool = False) -> core.LineComment:
@@ -68,7 +69,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
         Creates a ``//`` comment.
 
         Args:
-            text: Comment text as a single string (may be multi-line) or a list of line strings.
+            text: Comment text as a single string (may be multi-line) or a sequence of line strings.
             padding: Number of spaces before ``//`` when placed after another element on the
                 same line (or the number of characters from the start of the line before ``//``
                 when ``absolute=True``).
@@ -82,7 +83,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
         return core.LineComment(text, padding=padding, margin=margin, absolute=absolute)
 
     def block_comment(self,
-                      text: str | list[str],
+                      text: str | PySequence[str],
                       padding: int = 1,
                       margin: int = 1,
                       absolute: bool = False,
@@ -92,7 +93,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
         Creates a block comment (``/* ... */``).
 
         Args:
-            text: Comment text as a single string (may be multi-line) or a list of line strings.
+            text: Comment text as a single string (may be multi-line) or a sequence of line strings.
             padding: Number of spaces before ``/*`` when placed after another element on the
                 same line (or the number of characters from the start of the line before ``/*``
                 when ``absolute=True``).
@@ -115,7 +116,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
             line_start=line_start,
         )
 
-    def sequence(self, elements: Any | list[Any] | None = None) -> core.Sequence:
+    def sequence(self, elements: Any | PySequence[Any] | None = None) -> core.Sequence:
         """
         Creates an unbraced sequence of code elements.
 
@@ -170,7 +171,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
     def embed_directive(self,
                         path_to_file: str,
                         sys: bool = False,
-                        params: str | list[str] | None = None) -> core.EmbedDirective:
+                        params: str | PySequence[str] | None = None) -> core.EmbedDirective:
         """
         Creates a C23 ``#embed`` preprocessor directive.
 
@@ -178,7 +179,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
             path_to_file: Resource file path to embed.
             sys: When ``True``, wraps the path in angle brackets (``#embed <...>``);
                 when ``False`` (the default), wraps it in double quotes (``#embed "..."``).
-            params: Optional embed parameter string or list of parameter strings
+            params: Optional embed parameter string or sequence of parameter strings
                 (e.g. ``"limit(256)"`` or ``["limit(256)", "if_empty(0)"]``).
 
         Returns:
@@ -188,8 +189,8 @@ class CFactory:  # pylint: disable=too-many-public-methods
 
     def define_directive(self,
                          left: str,
-                         right: str | int | float | list[str] | core.Element | None = None,
-                         params: list[str] | str | None = None) -> core.DefineDirective:
+                         right: str | int | float | PySequence[str] | core.Element | None = None,
+                         params: PySequence[str] | str | None = None) -> core.DefineDirective:
         """
         Creates a ``#define <left>[(params)] [right]`` preprocessor directive.
 
@@ -373,48 +374,37 @@ class CFactory:  # pylint: disable=too-many-public-methods
         """
         return core.Extern(language, body)
 
-    def extern_c_guard(self, body: core.Sequence | list[Any] | None = None) -> core.Sequence:
+    def extern_c_guard(self, body: core.Sequence | PySequence[Any] | None = None) -> core.ExternCGuard:
         """
         Wraps a header body in C/C++-compatible ``#ifdef __cplusplus`` / ``extern "C"`` guards.
 
+        Returns an :class:`~cfile.core.ExternCGuard` element so it can be nested directly
+        inside a :class:`~cfile.core.Sequence` or :meth:`header_guard` without emitting
+        compound-statement braces, and respects :attr:`~cfile.style.BraceWrapping.after_extern_block`.
+
         Args:
-            body: Optional :class:`~cfile.core.Sequence` or list of elements to place
+            body: Optional :class:`~cfile.core.Sequence` or sequence of elements to place
                 between the opening and closing ``extern "C"`` guards.
 
         Returns:
-            A :class:`~cfile.core.Sequence` containing the guarded block.
+            A new :class:`~cfile.core.ExternCGuard` instance.
         """
-        seq = core.Sequence([
-            core.IfdefDirective("__cplusplus"),
-            core.Line([core.Extern("C"), "{"]),
-            core.EndifDirective(),
-        ])
-        if body is not None:
-            seq.append(core.Blank())
-            if isinstance(body, core.Sequence):
-                seq.extend(body)
-            elif isinstance(body, list):
-                for elem in body:
-                    seq.append(elem)
-            else:
-                seq.append(body)
-            seq.append(core.Blank())
-        seq.append(core.IfdefDirective("__cplusplus"))
-        seq.append(core.Line("}"))
-        seq.append([core.EndifDirective(), core.LineComment('extern "C"')])
-        return seq
+        return core.ExternCGuard(body)
 
     def header_guard(self,
                      guard: str,
-                     body: core.Sequence | list[Any] | None = None,
-                     extern_c: bool = False) -> core.Sequence:
+                     body: core.Sequence | PySequence[Any] | None = None,
+                     extern_c: bool = False,
+                     includes: core.Sequence | PySequence[Any] | None = None) -> core.Sequence:
         """
         Creates a header include guard (``#ifndef <guard>`` / ``#define <guard>`` ... ``#endif``).
 
         Args:
             guard: Include guard macro identifier (e.g. ``"MY_HEADER_H"``).
-            body: Optional :class:`~cfile.core.Sequence` or list of elements inside the header.
+            body: Optional :class:`~cfile.core.Sequence` or sequence of elements inside the header.
             extern_c: When ``True``, wraps ``body`` in ``#ifdef __cplusplus`` / ``extern "C"`` guards.
+            includes: Optional :class:`~cfile.core.Sequence` or sequence of include directives
+                placed after the include guard and before any ``extern "C"`` block.
 
         Returns:
             A :class:`~cfile.core.Sequence` containing the complete guarded header.
@@ -423,18 +413,25 @@ class CFactory:  # pylint: disable=too-many-public-methods
             core.IfndefDirective(guard),
             core.DefineDirective(guard),
         ])
+        if includes is not None:
+            inc_items = includes.elements if isinstance(includes, core.Sequence) else (
+                list(includes) if isinstance(includes, PySequence) and not isinstance(includes, str) else [includes]
+            )
+            if len(inc_items) > 0:
+                seq.append(core.Blank())
+                for inc in inc_items:
+                    seq.append(inc)
         if extern_c:
             seq.append(core.Blank())
-            seq.extend(self.extern_c_guard(body))
+            seq.append(self.extern_c_guard(body))
         elif body is not None:
-            seq.append(core.Blank())
-            if isinstance(body, core.Sequence):
-                seq.extend(body)
-            elif isinstance(body, list):
-                for elem in body:
+            body_items = body.elements if isinstance(body, core.Sequence) else (
+                list(body) if isinstance(body, PySequence) and not isinstance(body, str) else [body]
+            )
+            if len(body_items) > 0:
+                seq.append(core.Blank())
+                for elem in body_items:
                     seq.append(elem)
-            else:
-                seq.append(body)
         seq.append(core.Blank())
         seq.append([core.EndifDirective(), core.LineComment(guard)])
         return seq
@@ -446,7 +443,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
         static: bool = False,
         const: bool = False,  # This is not const of the return type
         extern: bool = False,
-        params: core.Variable | core.FunctionPointer | list[core.Variable | core.FunctionPointer] | None = None,
+        params: core.Variable | core.FunctionPointer | PySequence[core.Variable | core.FunctionPointer] | None = None,
         inline: bool = False,
         variadic: bool = False,
     ) -> core.Function:
@@ -464,7 +461,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
             const: When ``True``, marks the function ``const`` (C++).
             extern: When ``True``, adds the ``extern`` storage class specifier.
             params: Optional single :class:`~cfile.core.Variable` / :class:`~cfile.core.FunctionPointer`
-                or list of parameters.
+                or sequence of parameters.
             inline: When ``True``, adds the C99 ``inline`` function specifier.
             variadic: When ``True``, appends ``...`` to the parameter list.
 
@@ -477,7 +474,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
         self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
         name: str | None = None,
         return_type: str | core.DataType | None = None,
-        params: core.Variable | core.FunctionPointer | list[core.Variable | core.FunctionPointer] | None = None,
+        params: core.Variable | core.FunctionPointer | PySequence[core.Variable | core.FunctionPointer] | None = None,
         const: bool = False,
         volatile: bool = False,
         array: core.ArraySpec = None,
@@ -555,7 +552,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
         self,
         name: str | None = None,
         members: (
-            core.StructMember | core.FunctionPointer | list[core.StructMember | core.FunctionPointer] | None
+            core.StructMember | core.FunctionPointer | PySequence[core.StructMember | core.FunctionPointer] | None
         ) = None,
     ) -> core.Struct:
         """
@@ -607,7 +604,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
         self,
         name: str | None = None,
         members: (
-            core.StructMember | core.FunctionPointer | list[core.StructMember | core.FunctionPointer] | None
+            core.StructMember | core.FunctionPointer | PySequence[core.StructMember | core.FunctionPointer] | None
         ) = None,
     ) -> core.Union:
         """
@@ -648,8 +645,8 @@ class CFactory:  # pylint: disable=too-many-public-methods
              name: str | None = None,
              members: (
                  core.EnumMemberInput
-                 | list[core.EnumMemberInput]
-                 | dict[str, int | str | core.Element | None]
+                 | PySequence[core.EnumMemberInput]
+                 | Mapping[str, int | str | core.Element | None]
                  | None
              ) = None,
              prefix: str = "") -> core.Enum:
@@ -799,7 +796,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
 
     def fn_call(self,
                 name: str | core.Function,
-                args: list[arg_types] | arg_types | None = None) -> core.FunctionCall:
+                args: PySequence[arg_types] | arg_types | None = None) -> core.FunctionCall:
         """
         Creates a function call expression (``<name>(<args>)``).
 
@@ -807,21 +804,21 @@ class CFactory:  # pylint: disable=too-many-public-methods
             name: Function name as a ``str``, or a :class:`~cfile.core.Function` object.
                 When a :class:`~cfile.core.Function` is provided, the number of supplied
                 arguments is validated against ``len(name.params)``.
-            args: Optional single argument or list of arguments.
+            args: Optional single argument or sequence of arguments.
 
         Returns:
             A new :class:`~cfile.core.FunctionCall` instance.
         """
         if args is None:
             return core.FunctionCall(name, None)
-        elif isinstance(args, list):
+        elif isinstance(args, PySequence) and not isinstance(args, str):
             return core.FunctionCall(name, args)
         else:
             return core.FunctionCall(name, [args])
 
     def func_call(self,
                   name: str | core.Function,
-                  args: list[arg_types] | arg_types | None = None) -> core.FunctionCall:
+                  args: PySequence[arg_types] | arg_types | None = None) -> core.FunctionCall:
         """
         Alias for :meth:`fn_call`.
 

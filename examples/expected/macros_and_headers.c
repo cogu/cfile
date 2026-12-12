@@ -1,12 +1,12 @@
 #ifndef API_HEADER_H
 #define API_HEADER_H
 
+#include <stdint.h>
+#include <stdlib.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-#include <stdint.h>
-#include <stdlib.h>
 
 #define BIT_MASK(bit) (1U << (bit))
 #define SET_FLAG(reg, bit, en) \

@@ -1906,7 +1906,26 @@ class TestMacrosAndHeaderErgonomics(unittest.TestCase):
         )
 
         header = C.header_guard("MY_API_H", body, extern_c=True)
-        expected_header = "\n".join([
+        expected_header_allman = "\n".join([
+            "#ifndef MY_API_H",
+            "#define MY_API_H",
+            "",
+            "#ifdef __cplusplus",
+            'extern "C"',
+            "{",
+            "#endif",
+            "",
+            "void init(void);",
+            "",
+            "#ifdef __cplusplus",
+            "}",
+            '#endif // extern "C"',
+            "",
+            "#endif // MY_API_H",
+        ])
+        self.assertEqual(expected_header_allman, allman_w.write_str(header))
+
+        expected_header_attach = "\n".join([
             "#ifndef MY_API_H",
             "#define MY_API_H",
             "",
@@ -1922,7 +1941,85 @@ class TestMacrosAndHeaderErgonomics(unittest.TestCase):
             "",
             "#endif // MY_API_H",
         ])
-        self.assertEqual(expected_header, allman_w.write_str(header))
+        self.assertEqual(expected_header_attach, attach_w.write_str(header))
+
+    def test_extern_c_guard_nested_empty_and_header_guard_includes(self) -> None:
+        C = cfile.CFactory()
+        attach_w = cfile.Writer(cfile.StyleOptions(break_before_braces=style.BreakBeforeBraces.ATTACH))
+
+        # Empty extern_c_guard produces a single blank line (not two)
+        empty_guard = C.extern_c_guard([])
+        expected_empty = "\n".join([
+            "#ifdef __cplusplus",
+            'extern "C" {',
+            "#endif",
+            "",
+            "#ifdef __cplusplus",
+            "}",
+            '#endif // extern "C"',
+        ])
+        self.assertEqual(expected_empty, attach_w.write_str(empty_guard))
+
+        # Nesting extern_c_guard inside header_guard does NOT wrap it in '{ ... }'
+        nested = C.header_guard(
+            "BAR_H",
+            [
+                C.include_directive("stdint.h", sys=True),
+                C.blank(),
+                C.extern_c_guard([C.declaration_statement(C.function("bar", "void"))]),
+            ],
+        )
+        expected_nested = "\n".join([
+            "#ifndef BAR_H",
+            "#define BAR_H",
+            "",
+            "#include <stdint.h>",
+            "",
+            "#ifdef __cplusplus",
+            'extern "C" {',
+            "#endif",
+            "",
+            "void bar(void);",
+            "",
+            "#ifdef __cplusplus",
+            "}",
+            '#endif // extern "C"',
+            "",
+            "#endif // BAR_H",
+        ])
+        self.assertEqual(expected_nested, attach_w.write_str(nested))
+
+        # Equivalent using header_guard(..., includes=[...], extern_c=True)
+        with_includes = C.header_guard(
+            "BAR_H",
+            [C.declaration_statement(C.function("bar", "void"))],
+            extern_c=True,
+            includes=[C.include_directive("stdint.h", sys=True)],
+        )
+        self.assertEqual(expected_nested, attach_w.write_str(with_includes))
+
+    def test_covariant_sequence_parameters_with_typed_lists(self) -> None:
+        C = cfile.CFactory()
+        writer = cfile.Writer()
+
+        dims: list[int] = [15, 10]
+        td = C.typedef("ArrArrD", "uint8", array=dims)
+        self.assertEqual("typedef uint8 ArrArrD[15][10];", writer.write_str(C.declaration_statement(td)))
+
+        members: list[core.StructMember] = [C.struct_member("a", "int"), C.struct_member("b", "int")]
+        st = C.struct("pair_t", members=members)
+        un = C.union("pair_u", members=members)
+        self.assertIn("int a;", writer.write_str(C.declaration_statement(st)))
+        self.assertIn("int b;", writer.write_str(C.declaration_statement(un)))
+
+        params: list[core.Variable] = [C.variable("x", "int"), C.variable("y", "int")]
+        fn = C.function("sum", "int", params=params)
+        fp = C.function_pointer("sum_cb", "int", params=params)
+        self.assertEqual("int sum(int x, int y);", writer.write_str(C.declaration_statement(fn)))
+        self.assertEqual("int (*sum_cb)(int x, int y);", writer.write_str(C.declaration_statement(fp)))
+
+        call_args: list[core.Variable] = params
+        self.assertEqual("sum(x, y)", writer.write_str(C.fn_call(fn, call_args)))
 
 
 if __name__ == '__main__':

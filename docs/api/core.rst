@@ -249,3 +249,7 @@ Preprocessor Directives
 .. autoclass:: cfile.core.Extern
    :members:
    :show-inheritance:
+
+.. autoclass:: cfile.core.ExternCGuard
+   :members:
+   :show-inheritance:

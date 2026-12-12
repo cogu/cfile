@@ -4,6 +4,20 @@ Notable changes.
 
 ## [Unreleased]
 
+## [v0.5.2] - 2026-12-12
+
+### Added
+
+* `ExternCGuard` (`core.Element`) backing `C.extern_c_guard(...)` so it flattens cleanly when nested inside a `Sequence` or `C.header_guard(...)`
+* Optional `includes` parameter on `C.header_guard(guard, body=None, extern_c=False, includes=None)` to place `#include` directives before `extern "C"`
+* PEP 561 `py.typed` marker so downstream `mypy` / `pyright` users automatically pick up `cfile`'s inline type annotations
+
+### Fixed
+
+* Replace invariant `list[...]` parameter annotations with covariant `collections.abc.Sequence[...]` across `ArraySpec`, `Struct`, `Union`, `Enum`, `Function`, `FunctionPointer`, `FunctionCall`, `DefineDirective`, `EmbedDirective`, `Comment`, `Line`, and `Sequence` so passing typed `list[int]`, `list[StructMember]`, or `list[Variable]` variables passes Pyright and Mypy type checking
+* Avoid emitting double blank lines when `C.extern_c_guard([])` is given an empty body
+* Respect `StyleOptions.brace_wrapping.after_extern_block` (`ALLMAN` vs `ATTACH`) in `ExternCGuard`
+
 ## [v0.5.1] - 2026-12-12
 
 ### Added

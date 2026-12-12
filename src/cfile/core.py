@@ -2,6 +2,7 @@
 cfile core
 """
 from __future__ import annotations
+from collections.abc import Mapping, Sequence as PySequence
 from typing import Any
 
 
@@ -65,7 +66,7 @@ class EmbedDirective(Directive):
     def __init__(self,
                  path_to_file: str,
                  sys: bool = False,
-                 params: str | list[str] | None = None) -> None:
+                 params: str | PySequence[str] | None = None) -> None:
         self.path_to_file = path_to_file
         self.sys = sys
         self.params = params
@@ -74,7 +75,7 @@ class EmbedDirective(Directive):
             text = f"embed {target}"
         elif isinstance(params, str):
             text = f"embed {target} {params}"
-        elif isinstance(params, list):
+        elif isinstance(params, PySequence):
             text = f"embed {target} {' '.join(params)}"
         else:
             raise ValueError(f"Unsupported type of params: {str(type(params))}")
@@ -88,24 +89,24 @@ class DefineDirective(Directive):
     Args:
         left: Macro identifier or function-like macro signature.
         right: Optional macro expansion value (single-line value, ``\\n``-delimited
-            string, list of lines for multi-line ``\\`` continuations, or a
+            string, sequence of lines for multi-line ``\\`` continuations, or a
             :class:`Element` such as :class:`FunctionCall` or :class:`DoWhileStatement`).
-        params: Optional parameter name or list of parameter names for a function-like
+        params: Optional parameter name or sequence of parameter names for a function-like
             macro (rendered as ``left(p1, p2)`` with no space before ``(``).
     """
     def __init__(self,
                  left: str,
-                 right: str | int | float | list[str] | Element | None = None,
-                 params: list[str] | str | None = None) -> None:
+                 right: str | int | float | PySequence[str] | Element | None = None,
+                 params: PySequence[str] | str | None = None) -> None:
         self.left = left
         if params is None:
             self.params: list[str] | None = None
         elif isinstance(params, str):
             self.params = [params]
-        elif isinstance(params, list):
+        elif isinstance(params, PySequence):
             self.params = [str(param) for param in params]
         else:
-            raise TypeError(f'params: Invalid type, expected "str" | "list[str]" | None, got {str(type(params))}')
+            raise TypeError(f'params: Invalid type, expected "str" | Sequence[str] | None, got {str(type(params))}')
         self.signature = f"{self.left}({', '.join(self.params)})" if self.params is not None else self.left
         self.right: str | None = None
         self.right_lines: list[str] | None = None
@@ -115,14 +116,6 @@ class DefineDirective(Directive):
         elif isinstance(right, Element):
             self.right_elem = right
             super().__init__(f"define {self.signature}")
-        elif isinstance(right, list):
-            lines = [str(line) for line in right]
-            if len(lines) == 0:
-                super().__init__(f"define {self.signature}")
-            else:
-                self.right = "\n".join(lines)
-                self.right_lines = lines
-                super().__init__(f"define {self.signature} {lines[0]}")
         elif isinstance(right, (int, float)):
             self.right = str(right)
             self.right_lines = [self.right]
@@ -132,6 +125,14 @@ class DefineDirective(Directive):
             self.right = right
             self.right_lines = lines
             super().__init__(f"define {self.signature} {lines[0]}")
+        elif isinstance(right, PySequence):
+            lines = [str(line) for line in right]
+            if len(lines) == 0:
+                super().__init__(f"define {self.signature}")
+            else:
+                self.right = "\n".join(lines)
+                self.right_lines = lines
+                super().__init__(f"define {self.signature} {lines[0]}")
         else:
             raise TypeError(f'right: Unsupported type {str(type(right))}')
 
@@ -304,12 +305,34 @@ class Extern(Element):
         self.body = body
 
 
+class ExternCGuard(Element):
+    """
+    C/C++-compatible ``#ifdef __cplusplus`` / ``extern "C"`` header guard block.
+
+    Because this is an :class:`Element` (not a :class:`Sequence`), nesting it inside
+    a :class:`Sequence` or :meth:`~cfile.factory.CFactory.header_guard` renders flat
+    without adding compound-statement braces.
+
+    Args:
+        body: Optional :class:`Sequence` or sequence of elements inside the guard.
+    """
+    def __init__(self, body: Sequence | PySequence[Any] | None = None) -> None:
+        if body is None:
+            self.body = Sequence()
+        elif isinstance(body, Sequence):
+            self.body = body
+        elif isinstance(body, PySequence) and not isinstance(body, str):
+            self.body = Sequence(list(body))
+        else:
+            self.body = Sequence(body)
+
+
 class Comment(Element):
     """
     Comment base class.
 
     Args:
-        text: Comment text as a string or list of strings.
+        text: Comment text as a string or sequence of strings.
         padding: Number of spaces before the comment border (``//`` or ``/*``).
             In relative mode (``absolute=False``), specifies the number of spaces
             between a preceding element on the same line and the comment border.
@@ -320,7 +343,7 @@ class Comment(Element):
             rather than from the end of the preceding element.
     """
     def __init__(self,
-                 text: str | list[str],
+                 text: str | PySequence[str],
                  padding: int = 1,
                  margin: int = 1,
                  absolute: bool = False) -> None:
@@ -335,7 +358,7 @@ class BlockComment(Comment):
     Block comment (``/* ... */``).
 
     Args:
-        text: Comment text as a string or list of strings.
+        text: Comment text as a string or sequence of strings.
         padding: Number of spaces before ``/*`` (measured from the preceding element
             when ``absolute=False``, or in characters from the start of the line when
             ``absolute=True``).
@@ -346,7 +369,7 @@ class BlockComment(Comment):
         line_start: Prefix placed at the beginning of each inner line when ``width > 0``.
     """
     def __init__(self,
-                 text: str | list[str],
+                 text: str | PySequence[str],
                  padding: int = 1,
                  margin: int = 1,
                  absolute: bool = False,
@@ -383,17 +406,17 @@ class Line(Element):
     """
     Adds a newline once all inner parts have been written
     """
-    def __init__(self, parts: str | Element | list[Any]) -> None:
+    def __init__(self, parts: str | Element | PySequence[Any]) -> None:
         if isinstance(parts, (str, Element)):
             self.parts = [parts]
-        elif isinstance(parts, list):
-            self.parts = parts
+        elif isinstance(parts, PySequence):
+            self.parts = list(parts)
         else:
             raise TypeError("Invalid type:" + str(type(parts)))
 
 
 ArrayDim = int | str | None
-ArraySpec = int | str | list[ArrayDim] | tuple[ArrayDim, ...] | None
+ArraySpec = int | str | PySequence[ArrayDim] | None
 
 
 def _normalize_pointer(pointer: bool | int) -> int:
@@ -413,7 +436,7 @@ def _validate_array_spec(array: ArraySpec) -> ArraySpec:
         raise TypeError('array: Invalid type "bool"')
     if isinstance(array, (int, str)):
         return array
-    if isinstance(array, (list, tuple)):
+    if isinstance(array, PySequence):
         for dim in array:
             if isinstance(dim, bool) or not (dim is None or isinstance(dim, (int, str))):
                 raise TypeError(f'array dimension: Invalid type {str(type(dim))}')
@@ -448,7 +471,7 @@ class Type(DataType):
     Data type
     """
     def __init__(self,
-                 base_type: str | "Type",
+                 base_type: str | Type,
                  const: bool = False,
                  pointer: bool | int = False,
                  volatile: bool = False,
@@ -491,7 +514,7 @@ class FunctionPointer(DataType):
     def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                  name: str | None = None,
                  return_type: str | DataType | None = None,
-                 params: "Variable | FunctionPointer | list[Variable | FunctionPointer] | None" = None,
+                 params: "Variable | FunctionPointer | PySequence[Variable | FunctionPointer] | None" = None,
                  const: bool = False,
                  volatile: bool = False,
                  array: ArraySpec = None,
@@ -513,11 +536,11 @@ class FunctionPointer(DataType):
         if params is not None:
             if isinstance(params, (Variable, FunctionPointer)):
                 self.append(params)
-            elif isinstance(params, list):
+            elif isinstance(params, PySequence) and not isinstance(params, str):
                 for param in params:
                     self.append(param)
             else:
-                raise TypeError(f"Expected Variable, FunctionPointer, or list for params, got {str(type(params))}")
+                raise TypeError(f"Expected Variable, FunctionPointer, or sequence for params, got {str(type(params))}")
 
     def append(self, param: "Variable | FunctionPointer") -> "FunctionPointer":
         """
@@ -567,7 +590,7 @@ class StructMember(Element):
     """
     def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                  name: str,
-                 data_type: DataType | str | "Declaration",
+                 data_type: DataType | str | Declaration,
                  const: bool = False,
                  pointer: bool | int = False,
                  array: ArraySpec = None,
@@ -603,15 +626,17 @@ class Struct(DataType):
         name: Optional struct tag name (``None`` for an anonymous ``struct``).
         members: Optional single :class:`StructMember` / :class:`FunctionPointer` or list of members.
     """
-    def __init__(self,
-                 name: str | None = None,
-                 members: StructMember | FunctionPointer | list[StructMember | FunctionPointer] | None = None) -> None:
+    def __init__(
+        self,
+        name: str | None = None,
+        members: StructMember | FunctionPointer | PySequence[StructMember | FunctionPointer] | None = None,
+    ) -> None:
         super().__init__(name)
         self.members: list[StructMember | FunctionPointer] = []
         if members is not None:
             if isinstance(members, (StructMember, FunctionPointer)):
                 self.append(members)
-            elif isinstance(members, list):
+            elif isinstance(members, PySequence) and not isinstance(members, str):
                 for member in members:
                     self.append(member)
             else:
@@ -632,7 +657,7 @@ class Struct(DataType):
 
     def make_member(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                     name: str,
-                    data_type: str | DataType | "Declaration",
+                    data_type: str | DataType | Declaration,
                     const: bool = False,
                     pointer: bool | int = False,
                     array: ArraySpec = None,
@@ -684,15 +709,17 @@ class Union(DataType):
         members: Optional single :class:`UnionMember` / :class:`StructMember` / :class:`FunctionPointer`
             or list of members.
     """
-    def __init__(self,
-                 name: str | None = None,
-                 members: StructMember | FunctionPointer | list[StructMember | FunctionPointer] | None = None) -> None:
+    def __init__(
+        self,
+        name: str | None = None,
+        members: StructMember | FunctionPointer | PySequence[StructMember | FunctionPointer] | None = None,
+    ) -> None:
         super().__init__(name)
         self.members: list[StructMember | FunctionPointer] = []
         if members is not None:
             if isinstance(members, (StructMember, FunctionPointer)):
                 self.append(members)
-            elif isinstance(members, list):
+            elif isinstance(members, PySequence) and not isinstance(members, str):
                 for member in members:
                     self.append(member)
             else:
@@ -715,7 +742,7 @@ class Union(DataType):
 
     def make_member(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                     name: str,
-                    data_type: str | DataType | "Declaration",
+                    data_type: str | DataType | Declaration,
                     const: bool = False,
                     pointer: bool | int = False,
                     array: ArraySpec = None,
@@ -802,8 +829,8 @@ class Enum(DataType):
                  name: str | None = None,
                  members: (
                      EnumMemberInput
-                     | list[EnumMemberInput]
-                     | dict[str, int | str | Element | None]
+                     | PySequence[EnumMemberInput]
+                     | Mapping[str, int | str | Element | None]
                      | None
                  ) = None,
                  prefix: str = "") -> None:
@@ -811,14 +838,30 @@ class Enum(DataType):
         self.prefix = prefix
         self.members: list[EnumMember] = []
         if members is not None:
-            if isinstance(members, dict):
+            if isinstance(members, Mapping):
                 for key, val in members.items():
                     self.make_member(key, val)
-            elif isinstance(members, list):
-                for item in members:
-                    self.append(item)
-            elif isinstance(members, (EnumMember, str, tuple)):
+            elif isinstance(members, (EnumMember, str)):
                 self.append(members)
+            elif isinstance(members, tuple):
+                if (
+                    len(members) == 2
+                    and isinstance(members[0], str)
+                    and not isinstance(members[1], (EnumMember, tuple))
+                ):
+                    self.make_member(members[0], members[1])
+                else:
+                    for item in members:
+                        if isinstance(item, (EnumMember, str, tuple)):
+                            self.append(item)
+                        else:
+                            raise TypeError(f'Invalid type for enum member: {str(type(item))}')
+            elif isinstance(members, PySequence):
+                for item in members:
+                    if isinstance(item, (EnumMember, str, tuple)):
+                        self.append(item)
+                    else:
+                        raise TypeError(f'Invalid type for enum member: {str(type(item))}')
             else:
                 raise TypeError('Invalid argument type for "members"')
 
@@ -871,7 +914,7 @@ class TypeDef(DataType):
     """
     def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                  name: str,
-                 base_type: str | "DataType" | "Declaration",
+                 base_type: str | DataType | Declaration,
                  const: bool = False,
                  pointer: bool | int = False,
                  volatile: bool = False,
@@ -917,7 +960,7 @@ class Variable(Element):
     """
     def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-instance-attributes
                  name: str,
-                 data_type: str | DataType | "Declaration",
+                 data_type: str | DataType | Declaration,
                  const: bool = False,
                  pointer: bool | int = False,
                  extern: bool = False,
@@ -966,15 +1009,17 @@ class Function(Element):
     """
     Function declaration
     """
-    def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-instance-attributes
-                 name: str,
-                 return_type: str | DataType | None = None,
-                 static: bool = False,
-                 const: bool = False,  # const function (as seen in C++)
-                 extern: bool = False,
-                 params: Variable | FunctionPointer | list[Variable | FunctionPointer] | None = None,
-                 inline: bool = False,
-                 variadic: bool = False) -> None:
+    def __init__(
+        self,  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-instance-attributes
+        name: str,
+        return_type: str | DataType | None = None,
+        static: bool = False,
+        const: bool = False,  # const function (as seen in C++)
+        extern: bool = False,
+        params: Variable | FunctionPointer | PySequence[Variable | FunctionPointer] | None = None,
+        inline: bool = False,
+        variadic: bool = False,
+    ) -> None:
         self.name = name
         self.static = static
         self.const = const
@@ -993,7 +1038,7 @@ class Function(Element):
         if params is not None:
             if isinstance(params, (Variable, FunctionPointer)):
                 self.append(params)
-            elif isinstance(params, list):
+            elif isinstance(params, PySequence) and not isinstance(params, str):
                 for param in params:
                     self.append(param)
 
@@ -1130,7 +1175,7 @@ class FunctionCall(Element):
     """
     def __init__(self,
                  name: str | Function,
-                 args: list[int | float | str | Element] | None = None) -> None:
+                 args: PySequence[int | float | str | Element] | None = None) -> None:
         if isinstance(name, Function):
             num_given = 0 if args is None else len(args)
             num_expected = len(name.params)
@@ -1246,10 +1291,10 @@ class Sequence:
     """
     A sequence of statements, comments or whitespace
     """
-    def __init__(self, elements: Any | list[Any] | None = None) -> None:
-        self.elements: list[Comment | Statement | "Sequence" | "IfStatement"] = []
+    def __init__(self, elements: Any | PySequence[Any] | None = None) -> None:
+        self.elements: list[Any] = []
         if elements is not None:
-            if isinstance(elements, list):
+            if isinstance(elements, PySequence) and not isinstance(elements, str):
                 for elem in elements:
                     self.append(elem)
             else:

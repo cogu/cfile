@@ -5,10 +5,12 @@ import cfile
 
 C = cfile.CFactory()
 
-body = C.sequence([
+includes = [
     C.include_directive("stdint.h", sys=True),
     C.include_directive("stdlib.h", sys=True),
-    C.blank(),
+]
+
+body = C.sequence([
     C.define_directive("BIT_MASK", "(1U << (bit))", params=["bit"]),
     C.define_directive(
         "SET_FLAG",
@@ -34,7 +36,7 @@ body = C.sequence([
     C.declaration_statement(C.function("api_init", "void")),
 ])
 
-header = C.header_guard("API_HEADER_H", body, extern_c=True)
+header = C.header_guard("API_HEADER_H", body, extern_c=True, includes=includes)
 
 style = cfile.StyleOptions(break_before_braces=cfile.BreakBeforeBraces.ATTACH)
 writer = cfile.Writer(style)

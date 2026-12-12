@@ -2,6 +2,7 @@
 cfile writer
 """
 # pylint: disable=consider-using-with
+from collections.abc import Sequence as PySequence
 from io import StringIO
 from typing import TextIO, Any, Callable
 from cfile import core
@@ -152,6 +153,7 @@ class Writer(Formatter):
             "WarningDirective": self._write_directive,
             "PragmaDirective": self._write_directive,
             "Extern": self._write_extern,
+            "ExternCGuard": self._write_extern_c_guard,
         }
         self._pp_stack: list[int] = []
         self._next_ifndef_is_guard: bool = False
@@ -418,11 +420,11 @@ class Writer(Formatter):
         elif self.has_content_on_line:
             self._write(" " * elem.padding)
 
-    def _extract_comment_lines(self, text: str | list[str]) -> list[str]:
+    def _extract_comment_lines(self, text: str | PySequence[str]) -> list[str]:
         if isinstance(text, str):
             return text.splitlines() if text else [""]
-        if isinstance(text, list):
-            return text if text else [""]
+        if isinstance(text, PySequence):
+            return list(text) if len(text) > 0 else [""]
         raise TypeError("Unsupported type", str(type(text)))
 
     def _write_line_comment(self, elem: core.LineComment) -> None:
@@ -1346,3 +1348,33 @@ class Writer(Formatter):
             else:
                 self._write(" ")
                 self._write_block(elem.body)
+
+    def _write_extern_c_guard(self, elem: core.ExternCGuard) -> None:
+        self._write_directive(core.IfdefDirective("__cplusplus"))
+        self._eol()
+        self._start_line()
+        self._write('extern "C"')
+        if self.style.brace_wrapping.after_extern_block:
+            self._eol()
+            self._start_line()
+            self._write("{")
+        else:
+            self._write(" {")
+        self._eol()
+        self._start_line()
+        self._write_directive(core.EndifDirective())
+        self._eol()
+        self._write_line("")
+        if len(elem.body.elements) > 0:
+            self._write_sequence(elem.body)
+            self._write_line("")
+        self._start_line()
+        self._write_directive(core.IfdefDirective("__cplusplus"))
+        self._eol()
+        self._start_line()
+        self._write("}")
+        self._eol()
+        self._start_line()
+        self._write_directive(core.EndifDirective())
+        self._write_line_comment(core.LineComment('extern "C"'))
+        self._eol()
