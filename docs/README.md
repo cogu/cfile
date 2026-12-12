@@ -1,6 +1,6 @@
 ## Prerequisites
 
-The documentation toolchain requires **Python 3.10+** and **Sphinx** with the **Furo** theme.
+The documentation toolchain requires **Python 3.11+** and **Sphinx** with the **Furo** theme.
 
 ## Python Environment Setup
 

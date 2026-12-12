@@ -3,7 +3,16 @@ name = "cfile"
 dynamic = ["version"]
 description = "A C code generator written in Python 3"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
+
+[project.optional-dependencies]
+dev = [
+    "build",
+    "flake8",
+    "mypy",
+    "pylint",
+    "twine",
+]
 
 [build-system]
 requires = ["setuptools"]

@@ -43,7 +43,7 @@ int main(int argc, char** argv)
 
 ## Requirements
 
-Python 3.10+ (required for modern type hinting syntax).
+Python 3.11+ (required for modern type hinting syntax).
 
 ## Changelog
 

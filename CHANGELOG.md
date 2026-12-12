@@ -18,6 +18,10 @@ Notable changes.
 * Header ergonomics: optional `body` on `Extern` / `C.extern("C", body=...)`, plus `C.extern_c_guard(body)` and `C.header_guard(guard, body, extern_c=False)`
 * Allow `Writer.write_str(...)` to render any single `Element` in addition to `Sequence`
 
+### Changed
+
+* Drop Python 3.10 support; require Python 3.11+
+
 ### Fixed
 
 * Emit `volatile` qualifiers on `TypeDef` (both pointer and non-pointer declarations)
