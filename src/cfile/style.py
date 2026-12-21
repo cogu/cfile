@@ -149,6 +149,9 @@ class StyleOptions:  # pylint: disable=too-many-instance-attributes,too-many-arg
         pp_indent_width: Number of spaces per preprocessor nesting level when
             ``indent_pp_directives`` is enabled. When ``-1`` (the default), uses
             ``indent_width``.
+        designated_initializer_spaces: When ``True``, emits spaces around ``=`` in
+            ``dict`` designated initializers (``.field = value`` instead of ``.field=value``).
+            Defaults to ``False``.
     """
     def __init__(self,
                  break_before_braces: BreakBeforeBraces = BreakBeforeBraces.ALLMAN,
@@ -164,7 +167,8 @@ class StyleOptions:  # pylint: disable=too-many-instance-attributes,too-many-arg
                  indent_case_blocks: bool = False,
                  indent_goto_labels: bool = True,
                  indent_pp_directives: PPDirectiveIndent = PPDirectiveIndent.NONE,
-                 pp_indent_width: int = -1) -> None:
+                 pp_indent_width: int = -1,
+                 designated_initializer_spaces: bool = False) -> None:
         self.break_before_braces = break_before_braces
         self.indent_width = indent_width
         self.indent_char = indent_char
@@ -189,3 +193,4 @@ class StyleOptions:  # pylint: disable=too-many-instance-attributes,too-many-arg
         self.indent_goto_labels = indent_goto_labels
         self.indent_pp_directives = indent_pp_directives
         self.pp_indent_width = pp_indent_width
+        self.designated_initializer_spaces = designated_initializer_spaces

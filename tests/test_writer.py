@@ -2076,5 +2076,306 @@ class TestMacrosAndHeaderErgonomics(unittest.TestCase):
         self.assertEqual(expected_var, attach_w.write_str(C.declaration_statement(C.variable("val", anon_union))))
 
 
+class TestEastConstAndDataTypeWrapping(unittest.TestCase):
+
+    def _east_writer(self, pointer_alignment: style.Alignment = style.Alignment.RIGHT) -> cfile.Writer:
+        return cfile.Writer(
+            cfile.StyleOptions(
+                indent_width=2,
+                pointer_alignment=pointer_alignment,
+                type_qualifier_order=["type", "const", "volatile"],
+            )
+        )
+
+    def test_east_const_on_pointer_and_non_pointer_declarations(self) -> None:
+        C = cfile.CFactory()
+        right_w = self._east_writer(style.Alignment.RIGHT)
+        left_w = self._east_writer(style.Alignment.LEFT)
+
+        # Type with pointer=True must keep const on the pointed-to base type (before *)
+        ptr_to_const = C.type("uint8_t", const=True, pointer=True)
+        self.assertEqual("uint8_t const *", right_w.write_str(C.declaration(ptr_to_const)))
+        self.assertEqual("uint8_t const*", left_w.write_str(C.declaration(ptr_to_const)))
+
+        v_ptr = C.variable("buf", ptr_to_const)
+        self.assertEqual("uint8_t const *buf;", right_w.write_str(C.declaration_statement(v_ptr)))
+        self.assertEqual("uint8_t const* buf;", left_w.write_str(C.declaration_statement(v_ptr)))
+
+        # Const pointer to const uint8_t
+        v_const_ptr = C.variable("p", C.type("uint8_t", const=True), pointer=True, const=True)
+        self.assertEqual("uint8_t const *const p;", right_w.write_str(C.declaration_statement(v_const_ptr)))
+        self.assertEqual("uint8_t const* const p;", left_w.write_str(C.declaration_statement(v_const_ptr)))
+
+        # Non-pointer Variable, MultiDeclaration, TypeDef, StructMember, and Struct/TypeDef references
+        rc_var = C.variable("rc", "apx_error_t", const=True)
+        self.assertEqual("apx_error_t const rc;", right_w.write_str(C.declaration_statement(rc_var)))
+
+        cv_var = C.variable("reg", C.type("uint32_t", volatile=True), const=True)
+        self.assertEqual("uint32_t const volatile reg;", right_w.write_str(C.declaration_statement(cv_var)))
+
+        a_var = C.variable("a", "int", const=True)
+        b_var = C.variable("b", "int", const=True)
+        self.assertEqual(
+            "int const a = 1, b = 2;",
+            right_w.write_str(C.multi_declaration_statement((a_var, 1), (b_var, 2))),
+        )
+
+        desc_td = C.typedef("apx_static_node_desc_t", "struct apx_static_node_desc_tag")
+        desc_var = C.variable("m_node_desc", desc_td, static=True, const=True)
+        self.assertEqual(
+            "static apx_static_node_desc_t const m_node_desc;",
+            right_w.write_str(C.declaration_statement(desc_var)),
+        )
+
+        st = C.struct("point_tag", [C.struct_member("x", "int", const=True)])
+        self.assertEqual(
+            "struct point_tag const pt;",
+            right_w.write_str(C.declaration_statement(C.variable("pt", st, const=True))),
+        )
+        self.assertEqual(
+            "\n".join(["struct point_tag", "{", "  int const x;", "};"]),
+            right_w.write_str(C.declaration_statement(st)),
+        )
+
+        td_const = C.typedef("const_u16_t", "uint16_t", const=True)
+        self.assertEqual("typedef uint16_t const const_u16_t;", right_w.write_str(C.declaration_statement(td_const)))
+
+    def test_type_wrapping_typedef_struct_union_and_enum(self) -> None:
+        C = cfile.CFactory()
+        right_w = self._east_writer(style.Alignment.RIGHT)
+        west_w = cfile.Writer()
+
+        pos_td = C.typedef("VehiclePosition_t", "struct VehiclePosition_tag")
+        st = C.struct("apx_node_instance_tag")
+        un = C.union("raw_tag")
+        en = C.enum("state_tag")
+
+        param = C.variable("val", C.type(pos_td, const=True), pointer=True)
+        fn = C.function("Write_Pos", "apx_error_t", params=[param])
+        self.assertEqual(
+            "apx_error_t Write_Pos(VehiclePosition_t const *val);",
+            right_w.write_str(C.declaration_statement(fn)),
+        )
+        self.assertEqual(
+            "apx_error_t Write_Pos(const VehiclePosition_t* val);",
+            west_w.write_str(C.declaration_statement(fn)),
+        )
+
+        get_fn = C.function("GetNode", C.type(st, const=True, pointer=True))
+        self.assertEqual(
+            "struct apx_node_instance_tag const *GetNode(void);",
+            right_w.write_str(C.declaration_statement(get_fn)),
+        )
+        self.assertEqual(
+            "union raw_tag const *u;",
+            right_w.write_str(C.declaration_statement(C.variable("u", C.type(un, const=True, pointer=True)))),
+        )
+        self.assertEqual(
+            "enum state_tag const *e;",
+            right_w.write_str(C.declaration_statement(C.variable("e", C.type(en, const=True, pointer=True)))),
+        )
+
+        # MultiDeclaration compatibility with wrapped TypeDef
+        p1 = C.variable("p1", C.type(pos_td, const=True), pointer=True)
+        p2 = C.variable("p2", C.type(pos_td, const=True), pointer=True)
+        self.assertEqual(
+            "VehiclePosition_t const *p1, *p2;",
+            right_w.write_str(C.multi_declaration_statement(p1, p2)),
+        )
+
+        fp = C.function_pointer("cb", "void")
+        with self.assertRaises(TypeError):
+            C.type(fp)
+
+
+class TestMemberTrailingCommentsAndBlockCommentWhitespace(unittest.TestCase):
+
+    def test_trailing_comments_on_enum_struct_and_union_members(self) -> None:
+        C = cfile.CFactory()
+        attach_w = cfile.Writer(cfile.StyleOptions(break_before_braces=style.BreakBeforeBraces.ATTACH))
+
+        color_enum = C.enum("color_tag", [
+            C.enum_member("COLOR_RED", 0, comment=C.line_comment("Red color", padding=20, absolute=True)),
+            C.enum_member("COLOR_GREEN", comment=C.line_comment("Green color", padding=20, absolute=True)),
+            C.enum_member("COLOR_BLUE", comment=C.line_comment("Blue color", padding=20, absolute=True)),
+        ])
+        expected_enum = "\n".join([
+            "typedef enum color_tag {",
+            "    COLOR_RED = 0,  // Red color",
+            "    COLOR_GREEN,    // Green color",
+            "    COLOR_BLUE      // Blue color",
+            "} color_t;",
+        ])
+        self.assertEqual(
+            expected_enum,
+            attach_w.write_str(C.typedef_statement("color_t", C.declaration(color_enum))),
+        )
+
+        frame = C.struct("frame_tag")
+        frame.make_member("id", "uint32_t", comment="CAN ID")
+        frame.make_member("dlc", "uint8_t", bit_width=4, comment=C.block_comment("4-bit length"))
+        expected_struct = "\n".join([
+            "struct frame_tag {",
+            "    uint32_t id; // CAN ID",
+            "    uint8_t dlc : 4; /* 4-bit length */",
+            "};",
+        ])
+        self.assertEqual(expected_struct, attach_w.write_str(C.declaration_statement(frame)))
+
+        raw_u = C.union("word_u")
+        raw_u.make_member("u16", "uint16_t", comment="16-bit view")
+        raw_u.make_member("bytes", "uint8_t", array=2, comment="byte view")
+        expected_union = "\n".join([
+            "union word_u {",
+            "    uint16_t u16; // 16-bit view",
+            "    uint8_t bytes[2]; // byte view",
+            "};",
+        ])
+        self.assertEqual(expected_union, attach_w.write_str(C.declaration_statement(raw_u)))
+
+    def test_banner_block_comment_trims_blank_line_trailing_spaces(self) -> None:
+        C = cfile.CFactory()
+        writer = cfile.Writer()
+        banner = C.block_comment(
+            ["\\file demo.h", "", "Copyright (c) 2026"],
+            width=10,
+            line_start=" * ",
+        )
+        expected = "\n".join([
+            "/**********",
+            " * \\file demo.h",
+            " *",
+            " * Copyright (c) 2026",
+            "***********/",
+        ])
+        self.assertEqual(expected, writer.write_str(banner))
+
+
+class TestMultiLineInitializersAndStrings(unittest.TestCase):
+
+    def _capx_writer(self) -> cfile.Writer:
+        return cfile.Writer(
+            cfile.StyleOptions(
+                indent_width=2,
+                pointer_alignment=style.Alignment.RIGHT,
+                type_qualifier_order=["type", "const", "volatile"],
+                designated_initializer_spaces=True,
+            )
+        )
+
+    def test_multiline_and_escaped_string_literals(self) -> None:
+        C = cfile.CFactory()
+        writer = self._capx_writer()
+
+        # Escaping special chars, octal-safe NUL before digit, control bytes, and UTF-8 preservation
+        escaped = C.str_literal('a\\b"c\td\r\n\x001\x00x\x1bå', escape=True)
+        self.assertEqual(r'"a\\b\"c\td\r\n\0001\0x\033å"', writer.write_str(escaped))
+
+        # Multi-line definition string array initializer (matching c-apx clang-format output)
+        apx_def = 'APX/1.3\nN"SimpleClient"\nP"IsVehicleMoving"b:=0\nR"VehicleSpeed"S:=0\n'
+        def_var = C.variable("m_definition_text", C.type("char", const=True), static=True, array=[])
+        stmt = C.declaration_statement(def_var, C.str_literal(apx_def, escape=True, multiline=True))
+        expected = "\n".join([
+            "static char const m_definition_text[] =",
+            '  "APX/1.3\\n"',
+            '  "N\\"SimpleClient\\"\\n"',
+            '  "P\\"IsVehicleMoving\\"b:=0\\n"',
+            '  "R\\"VehicleSpeed\\"S:=0\\n";',
+        ])
+        self.assertEqual(expected, writer.write_str(stmt))
+
+        # Sequence of pre-formatted chunks in single-line and multi-line modes
+        inline_chunks = C.str_literal(["hello ", "world"], multiline=False)
+        self.assertEqual('"hello " "world"', writer.write_str(inline_chunks))
+
+    def test_array_initializers_rows_wrapping_and_comments(self) -> None:
+        C = cfile.CFactory()
+        writer = self._capx_writer()
+
+        # Empty and inline initializers
+        self.assertEqual("{}", writer.write_str(C.array_initializer([])))
+        self.assertEqual("{0u}", writer.write_str(C.array_initializer(["0u"], multiline=False)))
+
+        # Grouped multi-byte port rows with trailing comments
+        init_data = C.array_initializer([
+            C.init_entry("0x14u", comment="[0] AmbientTemp := 20"),
+            C.init_row(["0x20u", "0x03u"], comment="[1..2] EngineRpm := 800"),
+        ])
+        var = C.variable("m_provide_init_data", C.type("uint8_t", const=True), static=True, array="3u")
+        expected_rows = "\n".join([
+            "static uint8_t const m_provide_init_data[3u] = {",
+            "  0x14u, // [0] AmbientTemp := 20",
+            "  0x20u, 0x03u, // [1..2] EngineRpm := 800",
+            "};",
+        ])
+        self.assertEqual(expected_rows, writer.write_str(C.declaration_statement(var, init_data)))
+
+        # Wrapped byte grid (items_per_line=4) without trailing comma
+        blob = C.array_initializer(
+            [f"0x{i:02X}u" for i in range(6)],
+            items_per_line=4,
+            trailing_comma=False,
+        )
+        blob_var = C.variable("m_blob", C.type("uint8_t", const=True), static=True, array=6)
+        expected_blob = "\n".join([
+            "static uint8_t const m_blob[6] = {",
+            "  0x00u, 0x01u, 0x02u, 0x03u,",
+            "  0x04u, 0x05u",
+            "};",
+        ])
+        self.assertEqual(expected_blob, writer.write_str(C.declaration_statement(blob_var, blob)))
+
+        # Array index designators
+        sparse = C.array_initializer([
+            C.init_entry("10u", designator=0),
+            C.init_entry("42u", designator=7, comment="sentinel"),
+        ])
+        self.assertEqual(
+            "\n".join(["{", "  [0] = 10u,", "  [7] = 42u, // sentinel", "}"]),
+            writer.write_str(sparse),
+        )
+
+    def test_struct_initializers_positional_designated_and_nested(self) -> None:
+        C = cfile.CFactory()
+        writer = self._capx_writer()
+
+        # StyleOptions.designated_initializer_spaces=True affects plain dict initializers too
+        pt_var = C.variable("pt", "point_t")
+        self.assertEqual(
+            "point_t pt = {.x = 1, .y = 2};",
+            writer.write_str(C.declaration_statement(pt_var, {"x": 1, "y": 2})),
+        )
+
+        # Nested multi-line struct initializer with inline {0u} and wrapped nested byte array
+        desc_init = C.struct_initializer({
+            "name": C.str_literal("RefProvider"),
+            "major_version": 1,
+            "minor_version": 3,
+            "definition_data": C.init_entry("NULL", comment="No uncompressed text in ROM"),
+            "has_definition_sha256": True,
+            "definition_sha256": C.array_initializer(
+                ["0x40u", "0x4Eu", "0x88u", "0x89u", "0x37u", "0x10u"],
+                items_per_line=4,
+            ),
+            "signature_data": C.array_initializer(["0u"], multiline=False),
+        })
+        desc_var = C.variable("m_node_desc", "apx_static_node_desc_t", static=True, const=True)
+        expected_desc = "\n".join([
+            "static apx_static_node_desc_t const m_node_desc = {",
+            '  .name = "RefProvider",',
+            "  .major_version = 1,",
+            "  .minor_version = 3,",
+            "  .definition_data = NULL, // No uncompressed text in ROM",
+            "  .has_definition_sha256 = true,",
+            "  .definition_sha256 = {",
+            "    0x40u, 0x4Eu, 0x88u, 0x89u,",
+            "    0x37u, 0x10u,",
+            "  },",
+            "  .signature_data = {0u},",
+            "};",
+        ])
+        self.assertEqual(expected_desc, writer.write_str(C.declaration_statement(desc_var, desc_init)))
+
+
 if __name__ == '__main__':
     unittest.main()

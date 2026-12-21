@@ -4,6 +4,29 @@ Notable changes.
 
 ## [Unreleased]
 
+## [v0.5.3] - 2026-12-21
+
+### Added
+
+* Multi-line formatted array and struct initializers: `Initializer`, `InitializerEntry`, and `InitializerRow`
+  (`C.initializer`, `C.array_initializer`, `C.struct_initializer`, `C.init_entry`, `C.init_row`) supporting
+  indented multi-line blocks, `items_per_line` grid wrapping for large arrays, grouped multi-value rows,
+  positional and C99 designated (`.field = val` / `[idx] = val`) entries, trailing comments, and nested initializers
+* `StyleOptions.designated_initializer_spaces` option to emit spaces around `=` in `dict` designated initializers
+* `escape` and `multiline` options (plus `Sequence[str]` segment support) on `StringLiteral` / `C.str_literal` for
+  automatic C string escaping and multi-line adjacent C string literal concatenation
+* Optional trailing `comment` (`str` or `Comment`) on `StructMember`, `UnionMember`, and `EnumMember` (including
+  `Struct.make_member`, `Union.make_member`, `Enum.make_member`, and `CFactory` helpers)
+* Allow `Type` / `C.type` to wrap any `DataType` (`TypeDef`, `Struct`, `Union`, `Enum`) in addition to `str` and `Type`
+* Re-export `BraceWrapping` and `ShortFunction` from top-level `cfile` package
+
+### Fixed
+
+* Respect `StyleOptions.type_qualifier_order` for east-`const` (`['type', 'const', 'volatile']`) on both pointer
+  `Type` instances (`T const *` instead of `T * const`) and non-pointer `Variable`, `StructMember`, `UnionMember`,
+  and `TypeDef` declarations (`T const x` instead of `const T x`)
+* Trim trailing spaces on blank inner lines in banner `BlockComment` elements (`width > 0`)
+
 ## [v0.5.2] - 2026-12-12
 
 ### Added

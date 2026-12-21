@@ -500,7 +500,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
         return core.FunctionPointer(name, return_type, params, const, volatile, array, variadic)
 
     def type(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
-             type_ref: str | core.Type,
+             type_ref: str | core.DataType,
              const: bool = False,
              pointer: bool | int = False,
              volatile: bool = False,
@@ -509,7 +509,9 @@ class CFactory:  # pylint: disable=too-many-public-methods
         Creates a C data type reference.
 
         Args:
-            type_ref: Base type name (e.g. ``"int"``, ``"char"``) or nested :class:`~cfile.core.Type`.
+            type_ref: Base type name (e.g. ``"int"``, ``"char"``) or :class:`~cfile.core.DataType`
+                (such as :class:`~cfile.core.Type`, :class:`~cfile.core.TypeDef`,
+                :class:`~cfile.core.Struct`, :class:`~cfile.core.Union`, or :class:`~cfile.core.Enum`).
             const: When ``True``, qualifies the type with ``const``.
             pointer: When ``True`` or an integer ``>= 1``, makes the type a pointer (``*`` or ``**``).
             volatile: When ``True``, qualifies the type with ``volatile``.
@@ -527,7 +529,8 @@ class CFactory:  # pylint: disable=too-many-public-methods
                       pointer: bool | int = False,
                       array: core.ArraySpec = None,
                       volatile: bool = False,
-                      bit_width: int | None = None) -> core.StructMember:
+                      bit_width: int | None = None,
+                      comment: core.CommentInput = None) -> core.StructMember:
         """
         Creates a struct member field.
 
@@ -542,11 +545,12 @@ class CFactory:  # pylint: disable=too-many-public-methods
             volatile: When ``True``, qualifies the pointer (``* volatile``) if ``pointer`` is set,
                 or qualifies the value type (``volatile T``) when ``not pointer``.
             bit_width: Optional bit-field width (emits ``name : <bit_width>``).
+            comment: Optional trailing comment (``str`` for ``// ...`` or :class:`~cfile.core.Comment`).
 
         Returns:
             A new :class:`~cfile.core.StructMember` instance.
         """
-        return core.StructMember(name, data_type, const, pointer, array, volatile, bit_width)
+        return core.StructMember(name, data_type, const, pointer, array, volatile, bit_width, comment=comment)
 
     def struct(
         self,
@@ -579,7 +583,8 @@ class CFactory:  # pylint: disable=too-many-public-methods
                      pointer: bool | int = False,
                      array: core.ArraySpec = None,
                      volatile: bool = False,
-                     bit_width: int | None = None) -> core.UnionMember:
+                     bit_width: int | None = None,
+                     comment: core.CommentInput = None) -> core.UnionMember:
         """
         Creates a union member field.
 
@@ -594,11 +599,12 @@ class CFactory:  # pylint: disable=too-many-public-methods
             volatile: When ``True``, qualifies the pointer (``* volatile``) if ``pointer`` is set,
                 or qualifies the value type (``volatile T``) when ``not pointer``.
             bit_width: Optional bit-field width (emits ``name : <bit_width>``).
+            comment: Optional trailing comment (``str`` for ``// ...`` or :class:`~cfile.core.Comment`).
 
         Returns:
             A new :class:`~cfile.core.UnionMember` instance.
         """
-        return core.UnionMember(name, data_type, const, pointer, array, volatile, bit_width)
+        return core.UnionMember(name, data_type, const, pointer, array, volatile, bit_width, comment=comment)
 
     def union(
         self,
@@ -627,7 +633,8 @@ class CFactory:  # pylint: disable=too-many-public-methods
     def enum_member(self,
                     name: str,
                     value: int | str | core.Element | None = None,
-                    prefix: str = "") -> core.EnumMember:
+                    prefix: str = "",
+                    comment: core.CommentInput = None) -> core.EnumMember:
         """
         Creates an ``enum`` member constant.
 
@@ -635,11 +642,12 @@ class CFactory:  # pylint: disable=too-many-public-methods
             name: Enumerator identifier name (without ``prefix``).
             value: Optional explicit integer, string expression, or :class:`~cfile.core.Element` value.
             prefix: Optional prefix prepended to ``name`` when rendered.
+            comment: Optional trailing comment (``str`` for ``// ...`` or :class:`~cfile.core.Comment`).
 
         Returns:
             A new :class:`~cfile.core.EnumMember` instance.
         """
-        return core.EnumMember(name, value, prefix)
+        return core.EnumMember(name, value, prefix, comment=comment)
 
     def enum(self,
              name: str | None = None,
@@ -812,17 +820,162 @@ class CFactory:  # pylint: disable=too-many-public-methods
         """
         return core.Assignment(lhs, rhs)
 
-    def str_literal(self, text: str) -> core.StringLiteral:
+    def str_literal(
+        self,
+        text: str | PySequence[str],
+        *,
+        escape: bool = False,
+        multiline: bool = False,
+    ) -> core.StringLiteral:
         """
-        Creates a double-quoted C string literal (``"<text>"``).
+        Creates a double-quoted C string literal (single-line or multi-line concatenated).
 
         Args:
-            text: Raw string contents inside the quotes.
+            text: String content, or a sequence of string chunks for adjacent C string literals.
+            escape: When ``True``, escapes special C characters (``\\``, ``"``, ``\\n``, ``\\r``,
+                ``\\t``, ``\\0``, and control bytes). Defaults to ``False``.
+            multiline: When ``True``, splits multi-line text (or sequence chunks) across indented
+                lines as adjacent C string literals. Defaults to ``False``.
 
         Returns:
             A new :class:`~cfile.core.StringLiteral` instance.
         """
-        return core.StringLiteral(text)
+        return core.StringLiteral(text, escape=escape, multiline=multiline)
+
+    def init_entry(
+        self,
+        value: Any,
+        *,
+        designator: str | int | None = None,
+        comment: core.CommentInput = None,
+    ) -> core.InitializerEntry:
+        """
+        Creates a single entry inside an :class:`~cfile.core.Initializer` with an optional
+        C99 designator and trailing comment.
+
+        Args:
+            value: Entry initializer value.
+            designator: Optional struct field name (``"field"`` or ``".field"``) or integer
+                array index (``0`` -> ``"[0]"``).
+            comment: Optional trailing comment (``str`` for ``// ...`` or :class:`~cfile.core.Comment`).
+
+        Returns:
+            A new :class:`~cfile.core.InitializerEntry` instance.
+        """
+        return core.InitializerEntry(value, designator=designator, comment=comment)
+
+    def init_row(
+        self,
+        values: PySequence[Any],
+        *,
+        comment: core.CommentInput = None,
+    ) -> core.InitializerRow:
+        """
+        Creates a flat row of multiple array initializer values emitted on a single line
+        without nested braces, optionally followed by a trailing comment.
+
+        Args:
+            values: Non-empty sequence of flat initializer values for one row.
+            comment: Optional trailing comment (``str`` for ``// ...`` or :class:`~cfile.core.Comment`).
+
+        Returns:
+            A new :class:`~cfile.core.InitializerRow` instance.
+        """
+        return core.InitializerRow(values, comment=comment)
+
+    def initializer(
+        self,
+        items: PySequence[Any] | Mapping[str | int, Any] | None = None,
+        *,
+        multiline: bool = True,
+        items_per_line: int | None = None,
+        trailing_comma: bool = True,
+        space_around_equals: bool = True,
+    ) -> core.Initializer:
+        """
+        Creates a formatted C brace-enclosed array or struct initializer (``{ ... }``).
+
+        Args:
+            items: Optional sequence of values / :class:`~cfile.core.InitializerEntry` /
+                :class:`~cfile.core.InitializerRow` objects, or a mapping of ``field_name -> value``.
+            multiline: When ``True`` (the default), formats non-empty entries across indented lines.
+            items_per_line: Optional positive integer chunk size for wrapping flat array values
+                into rows of up to ``items_per_line`` elements per line.
+            trailing_comma: When ``True`` (the default), appends a trailing comma after the final
+                entry in multi-line mode.
+            space_around_equals: When ``True`` (the default), emits spaces around ``=`` in
+                designated entries (``.field = value``).
+
+        Returns:
+            A new :class:`~cfile.core.Initializer` instance.
+        """
+        return core.Initializer(
+            items,
+            multiline=multiline,
+            items_per_line=items_per_line,
+            trailing_comma=trailing_comma,
+            space_around_equals=space_around_equals,
+        )
+
+    def array_initializer(
+        self,
+        items: PySequence[Any] | None = None,
+        *,
+        multiline: bool = True,
+        items_per_line: int | None = None,
+        trailing_comma: bool = True,
+    ) -> core.Initializer:
+        """
+        Creates a formatted C array initializer (shorthand for :meth:`initializer`).
+
+        Args:
+            items: Optional sequence of array elements, :class:`~cfile.core.InitializerEntry`,
+                or :class:`~cfile.core.InitializerRow` objects.
+            multiline: When ``True`` (the default), formats non-empty entries across indented lines.
+            items_per_line: Optional positive integer chunk size for wrapping flat array elements
+                into rows of up to ``items_per_line`` values per line.
+            trailing_comma: When ``True`` (the default), appends a trailing comma after the final
+                entry in multi-line mode.
+
+        Returns:
+            A new :class:`~cfile.core.Initializer` instance.
+        """
+        return core.Initializer(
+            items,
+            multiline=multiline,
+            items_per_line=items_per_line,
+            trailing_comma=trailing_comma,
+        )
+
+    def struct_initializer(
+        self,
+        fields: PySequence[Any] | Mapping[str | int, Any] | None = None,
+        *,
+        multiline: bool = True,
+        trailing_comma: bool = True,
+        space_around_equals: bool = True,
+    ) -> core.Initializer:
+        """
+        Creates a formatted C struct or union initializer (shorthand for :meth:`initializer`).
+
+        Args:
+            fields: Optional mapping of ``field_name -> value`` (for C99 designated initializers)
+                or sequence of positional / :class:`~cfile.core.InitializerEntry` items.
+            multiline: When ``True`` (the default), formats non-empty fields across indented lines.
+            trailing_comma: When ``True`` (the default), appends a trailing comma after the final
+                field in multi-line mode.
+            space_around_equals: When ``True`` (the default), emits spaces around ``=`` in
+                designated fields (``.field = value``).
+
+        Returns:
+            A new :class:`~cfile.core.Initializer` instance.
+        """
+        return core.Initializer(
+            fields,
+            multiline=multiline,
+            trailing_comma=trailing_comma,
+            space_around_equals=space_around_equals,
+        )
 
     arg_types = int | float | str | core.Element
 

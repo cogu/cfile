@@ -114,7 +114,17 @@ Statements, Expressions & Control Flow
    * - :meth:`~cfile.factory.CFactory.named_label`
      - Creates a named target label (``<name>:``) for ``goto`` statements.
    * - :meth:`~cfile.factory.CFactory.str_literal`
-     - Creates a double-quoted C string literal (``"<text>"``).
+     - Creates a double-quoted C string literal (single-line or multi-line concatenated, with optional C escaping).
+   * - :meth:`~cfile.factory.CFactory.initializer`
+     - Creates a formatted single-line or multi-line brace-enclosed array or struct initializer (``{ ... }``).
+   * - :meth:`~cfile.factory.CFactory.array_initializer`
+     - Shorthand for :meth:`~cfile.factory.CFactory.initializer` for array initializers (with optional ``items_per_line`` wrapping).
+   * - :meth:`~cfile.factory.CFactory.struct_initializer`
+     - Shorthand for :meth:`~cfile.factory.CFactory.initializer` for positional or designated struct/union initializers.
+   * - :meth:`~cfile.factory.CFactory.init_entry`
+     - Creates an initializer entry with an optional C99 field/index designator and trailing comment.
+   * - :meth:`~cfile.factory.CFactory.init_row`
+     - Groups multiple flat array values onto a single initializer line with an optional trailing comment.
 
 Comments, Lines & Whitespace
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~

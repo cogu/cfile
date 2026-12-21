@@ -3,10 +3,19 @@ cfile writer
 """
 # pylint: disable=consider-using-with
 from collections.abc import Sequence as PySequence
+from dataclasses import dataclass
 from io import StringIO
 from typing import TextIO, Any, Callable
 from cfile import core
 import cfile.style as c_style
+
+
+@dataclass
+class _InitLine:
+    """Normalized line representation for formatted initializers."""
+
+    entries: list[tuple[str | None, Any]]
+    comment: core.Comment | None = None
 
 
 class Formatter:
@@ -113,6 +122,7 @@ class Writer(Formatter):
             "MultiDeclaration": self._write_multi_declaration,
             "Assignment": self._write_assignment,
             "StringLiteral": self._write_string_literal,
+            "Initializer": self._write_formatted_initializer,
             "FunctionReturn": self._write_func_return,
             "FunctionCall": self._write_func_call,
             "Blank": self._write_blank,
@@ -463,8 +473,19 @@ class Writer(Formatter):
             line_prefix = " " * border_col
             self._write_line(f"/{'*'*elem.width}")
             for line in lines:
-                self._write_line(f"{line_prefix}{elem.line_start}{line}")
+                inner = f"{line_prefix}{elem.line_start}{line}"
+                self._write_line(inner if line else inner.rstrip(" "))
             self._write_line(f"{line_prefix}{'*'*(elem.width+1)}/")
+
+    def _write_trailing_comment(self, comment: core.Comment | None) -> None:
+        if comment is None:
+            return
+        if isinstance(comment, core.LineComment):
+            self._write_line_comment(comment)
+        elif isinstance(comment, core.BlockComment):
+            self._write_block_comment(comment)
+        else:
+            raise NotImplementedError(str(type(comment)))
 
     def _write_declaration(self, elem: core.Declaration) -> None:
         """
@@ -497,8 +518,16 @@ class Writer(Formatter):
         else:
             raise NotImplementedError(str(type(elem.element)))
         if elem.init_value is not None:
-            self._write(" = ")
-            self._write_initializer(elem.init_value)
+            if isinstance(elem.init_value, core.StringLiteral) and elem.init_value.multiline:
+                self._write(" =")
+                self._eol()
+                self._indent()
+                self._start_line()
+                self._write_string_literal(elem.init_value)
+                self._dedent()
+            else:
+                self._write(" = ")
+                self._write_initializer(elem.init_value)
 
     def _write_multi_declaration(self, elem: core.MultiDeclaration) -> None:
         """
@@ -550,14 +579,92 @@ class Writer(Formatter):
             self._write("}")
         elif isinstance(value, dict):
             self._write("{")
+            eq_sep = " = " if self.style.designated_initializer_spaces else "="
             for i, (key, member) in enumerate(value.items()):
                 if i > 0:
                     self._write(", ")
-                self._write(f".{key}=")
+                self._write(f".{key}{eq_sep}")
                 self._write_initializer(member)
             self._write("}")
         else:
             self._write_initializer_member(value)
+
+    def _build_init_lines(self, elem: core.Initializer) -> list[_InitLine]:
+        lines: list[_InitLine] = []
+        chunk: list[tuple[str | None, Any]] = []
+        limit = elem.items_per_line
+
+        def flush_chunk() -> None:
+            if chunk:
+                lines.append(_InitLine(list(chunk)))
+                chunk.clear()
+
+        for item in elem.items:
+            if isinstance(item, core.InitializerRow):
+                flush_chunk()
+                lines.append(_InitLine([(None, val) for val in item.values], comment=item.comment))
+            elif isinstance(item, core.InitializerEntry):
+                if limit is not None and item.designator is None and item.comment is None:
+                    chunk.append((None, item.value))
+                    if len(chunk) >= limit:
+                        flush_chunk()
+                else:
+                    flush_chunk()
+                    lines.append(_InitLine([(item.designator, item.value)], comment=item.comment))
+            elif limit is not None:
+                chunk.append((None, item))
+                if len(chunk) >= limit:
+                    flush_chunk()
+            else:
+                lines.append(_InitLine([(None, item)]))
+        flush_chunk()
+        return lines
+
+    def _write_init_line_entries(
+        self,
+        entries: list[tuple[str | None, Any]],
+        space_around_equals: bool,
+    ) -> None:
+        eq_sep = " = " if space_around_equals else "="
+        for idx, (designator, val) in enumerate(entries):
+            if idx > 0:
+                self._write(", ")
+            if designator is not None:
+                self._write(f"{designator}{eq_sep}")
+            self._write_initializer(val)
+
+    def _write_formatted_initializer(self, elem: core.Initializer) -> None:
+        if len(elem.items) == 0:
+            self._write("{}")
+            return
+        lines = self._build_init_lines(elem)
+        has_line_comment = any(isinstance(line.comment, core.LineComment) for line in lines)
+        if not (elem.multiline or has_line_comment):
+            self._write("{")
+            for idx, line in enumerate(lines):
+                if idx > 0:
+                    self._write(", ")
+                self._write_init_line_entries(line.entries, elem.space_around_equals)
+                if isinstance(line.comment, core.BlockComment):
+                    self._write_block_comment(line.comment)
+            self._write("}")
+            return
+
+        self._write("{")
+        self._eol()
+        self._indent()
+        num_lines = len(lines)
+        for idx, line in enumerate(lines):
+            is_last = idx == num_lines - 1
+            self._start_line()
+            self._write_init_line_entries(line.entries, elem.space_around_equals)
+            if not is_last or elem.trailing_comma:
+                self._write(",")
+            self._write_trailing_comment(line.comment)
+            self._eol()
+        self._dedent()
+        self._start_line()
+        self._write("}")
 
     def _write_initializer_member(self, value: Any) -> None:
         """
@@ -580,8 +687,10 @@ class Writer(Formatter):
         """
         if isinstance(elem.base_type, str):
             self._write(elem.base_type)
-        else:
+        elif isinstance(elem.base_type, core.Type):
             self._write_base_type(elem.base_type)
+        else:
+            self._write_data_type_ref(elem.base_type)
 
     def _write_type_declaration(self, elem: core.Type) -> None:
         """
@@ -589,23 +698,31 @@ class Writer(Formatter):
         """
         self._write(self._format_type(elem))
 
-    def _format_qualifiers(self, const: bool, volatile: bool) -> str:
-        parts: list[str] = []
+    def _split_qualifiers(self, const: bool, volatile: bool) -> tuple[str, str]:
+        pre_parts: list[str] = []
+        post_parts: list[str] = []
+        seen_type = False
         handled = {"const": False, "volatile": False}
         for qualifier in self.style.type_qualifier_order:
-            if qualifier == "const":
+            if qualifier == "type":
+                seen_type = True
+            elif qualifier == "const":
                 handled["const"] = True
                 if const:
-                    parts.append("const")
+                    (post_parts if seen_type else pre_parts).append("const")
             elif qualifier == "volatile":
                 handled["volatile"] = True
                 if volatile:
-                    parts.append("volatile")
+                    (post_parts if seen_type else pre_parts).append("volatile")
         if const and not handled["const"]:
             raise RuntimeError("Used qualifier 'const' not part of selected qualifier_order list")
         if volatile and not handled["volatile"]:
             raise RuntimeError("Used qualifier 'volatile' not part of selected qualifier_order list")
-        return " ".join(parts)
+        return " ".join(pre_parts), " ".join(post_parts)
+
+    def _format_qualifiers(self, const: bool, volatile: bool) -> str:
+        pre, post = self._split_qualifiers(const, volatile)
+        return " ".join(part for part in (pre, post) if part)
 
     def _format_array_suffix(self, array: core.ArraySpec) -> str:
         if array is None:
@@ -691,63 +808,98 @@ class Writer(Formatter):
                 extra_array=array,
             )
             return
+        if not pointer and isinstance(base_type, core.Type) and base_type.pointer == 0:
+            effective_type = (
+                core.Type(
+                    base_type.base_type,
+                    const=base_type.const or const,
+                    volatile=base_type.volatile or volatile,
+                    array=base_type.array,
+                )
+                if (const or volatile)
+                else base_type
+            )
+            self._write_type_declaration(effective_type)
+            self._write(self._format_pointer_and_name(effective_type, name, False, False, 0, array, bit_width))
+            return
+        post_quals = ""
         if not pointer:
             extra_const = const and not (isinstance(base_type, core.Type) and base_type.const)
             extra_volatile = volatile and not (isinstance(base_type, core.Type) and base_type.volatile)
-            quals = self._format_qualifiers(extra_const, extra_volatile)
-            if quals:
-                self._write(f"{quals} ")
+            pre_quals, post_quals = self._split_qualifiers(extra_const, extra_volatile)
+            if pre_quals:
+                self._write(f"{pre_quals} ")
         self._write_data_type_ref(base_type)
+        if post_quals:
+            base_ptr_right = (
+                isinstance(base_type, core.Type)
+                and base_type.pointer > 0
+                and self.style.pointer_alignment == c_style.Alignment.RIGHT
+            )
+            self._write(f"{post_quals} " if base_ptr_right else f" {post_quals}")
         self._write(self._format_pointer_and_name(base_type, name, const, volatile, pointer, array, bit_width))
+
+    def _format_nested_pointer_type(self, elem: core.Type, inner_type: core.Type) -> str:
+        inner = self._format_type(inner_type)
+        quals = self._format_qualifiers(elem.const, elem.volatile)
+        stars = "*" * elem.pointer
+        if not quals:
+            return f"{inner}{stars}"
+        if self.style.pointer_alignment == c_style.Alignment.LEFT:
+            return f"{inner} {quals}{stars}"
+        if self.style.pointer_alignment == c_style.Alignment.RIGHT:
+            return f"{inner}{quals} {stars}" if stars else f"{inner}{quals}"
+        if self.style.pointer_alignment == c_style.Alignment.MIDDLE:
+            return f"{inner} {quals} {stars}" if stars else f"{inner} {quals}"
+        raise ValueError(self.style.pointer_alignment)
+
+    def _format_base_type_name(self, base: str | core.DataType) -> str:
+        if isinstance(base, str):
+            result = base
+        elif isinstance(base, core.Type):
+            result = self._format_type(base)
+        elif isinstance(base, core.TypeDef):
+            if not base.name:
+                raise ValueError("Typedef without name detected")
+            result = base.name
+        elif isinstance(base, core.Struct):
+            if not base.name:
+                raise ValueError("struct doesn't have a name. Did you mean to use a declaration?")
+            result = f"struct {base.name}"
+        elif isinstance(base, core.Union):
+            if not base.name:
+                raise ValueError("union doesn't have a name. Did you mean to use a declaration?")
+            result = f"union {base.name}"
+        elif isinstance(base, core.Enum):
+            if not base.name:
+                raise ValueError("enum doesn't have a name. Did you mean to use a declaration?")
+            result = f"enum {base.name}"
+        else:
+            raise NotImplementedError(str(type(base)))
+        return result
 
     def _format_type(self, elem: core.Type) -> str:
         if isinstance(elem.base_type, core.Type) and elem.base_type.pointer > 0:
-            inner = self._format_type(elem.base_type)
-            quals = self._format_qualifiers(elem.const, elem.volatile)
-            stars = "*" * elem.pointer
-            if quals:
-                if self.style.pointer_alignment == c_style.Alignment.LEFT:
-                    return f"{inner} {quals}{stars}"
-                if self.style.pointer_alignment == c_style.Alignment.RIGHT:
-                    return f"{inner}{quals} {stars}" if stars else f"{inner}{quals}"
-                if self.style.pointer_alignment == c_style.Alignment.MIDDLE:
-                    return f"{inner} {quals} {stars}" if stars else f"{inner} {quals}"
-                raise ValueError(self.style.pointer_alignment)
-            return f"{inner}{stars}"
+            return self._format_nested_pointer_type(elem, elem.base_type)
 
-        parts = []
-        handled = {"const": False,
-                   "volatile": False,
-                   "type": False}
+        parts: list[str] = []
+        handled = {"const": False, "volatile": False, "type": False}
         for qualifier in self.style.type_qualifier_order:
             assert qualifier in handled
             handled[qualifier] = True
             if qualifier == "type":
-                parts.append(self._format_type_part(elem))
-            else:
-                if elem.qualifier(qualifier):
-                    parts.append(qualifier)
+                parts.append(self._format_base_type_name(elem.base_type))
+            elif elem.qualifier(qualifier):
+                parts.append(qualifier)
         for key, value in handled.items():
             if value is False and elem.qualifier(key):
                 raise RuntimeError(f"Used qualifier '{key}' not part of selected qualifier_order list")
-        return " ".join(parts)
-
-    def _format_type_part(self, elem: core.Type) -> str:
-        """
-        Writes type name and pointer
-        """
-        result = ""
-        if isinstance(elem.base_type, str):
-            result += elem.base_type
-        else:
-            result += self._format_type(elem.base_type)
+        result = " ".join(parts)
         if elem.pointer:
             stars = "*" * elem.pointer
             if self.style.pointer_alignment == c_style.Alignment.LEFT:
                 result += stars
-            elif self.style.pointer_alignment == c_style.Alignment.RIGHT:
-                result += f" {stars}"
-            elif self.style.pointer_alignment == c_style.Alignment.MIDDLE:
+            elif self.style.pointer_alignment in (c_style.Alignment.RIGHT, c_style.Alignment.MIDDLE):
                 result += f" {stars}"
         return result
 
@@ -995,7 +1147,14 @@ class Writer(Formatter):
         self._write_expression(elem.rhs)
 
     def _write_string_literal(self, elem: core.StringLiteral) -> None:
-        self._write(f'"{elem.text}"')
+        if elem.multiline:
+            for idx, seg in enumerate(elem.segments):
+                if idx > 0:
+                    self._eol()
+                    self._start_line()
+                self._write(f'"{seg}"')
+        else:
+            self._write(" ".join(f'"{seg}"' for seg in elem.segments))
 
     def _write_func_return(self, elem: core.FunctionReturn) -> None:
         if elem.expression is None:
@@ -1173,6 +1332,8 @@ class Writer(Formatter):
             self._start_line()
             self._write_struct_member(member)
             self._write(";")
+            if isinstance(member, core.StructMember):
+                self._write_trailing_comment(member.comment)
             self._eol()
         if len(elem.members):
             self._dedent()
@@ -1206,6 +1367,8 @@ class Writer(Formatter):
             self._start_line()
             self._write_struct_member(member)
             self._write(";")
+            if isinstance(member, core.StructMember):
+                self._write_trailing_comment(member.comment)
             self._eol()
         if len(elem.members):
             self._dedent()
@@ -1247,6 +1410,7 @@ class Writer(Formatter):
             self._write_enum_member_declaration(member)
             if i < num_members - 1:
                 self._write(",")
+            self._write_trailing_comment(member.comment)
             self._eol()
         if num_members:
             self._dedent()

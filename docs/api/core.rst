@@ -144,6 +144,18 @@ Statements, Expressions & Control Flow
    :members:
    :show-inheritance:
 
+.. autoclass:: cfile.core.InitializerEntry
+   :members:
+   :show-inheritance:
+
+.. autoclass:: cfile.core.InitializerRow
+   :members:
+   :show-inheritance:
+
+.. autoclass:: cfile.core.Initializer
+   :members:
+   :show-inheritance:
+
 Comments, Lines & Whitespace
 ----------------------------
 

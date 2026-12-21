@@ -417,6 +417,17 @@ class Line(Element):
 
 ArrayDim = int | str | None
 ArraySpec = int | str | PySequence[ArrayDim] | None
+CommentInput = str | Comment | None
+
+
+def _normalize_comment(comment: CommentInput) -> Comment | None:
+    if comment is None:
+        return None
+    if isinstance(comment, Comment):
+        return comment
+    if isinstance(comment, str):
+        return LineComment(comment)
+    raise TypeError(f'comment: Expected "str" | "Comment" | None, got {str(type(comment))}')
 
 
 def _normalize_pointer(pointer: bool | int) -> int:
@@ -471,13 +482,17 @@ class Type(DataType):
     Data type
     """
     def __init__(self,
-                 base_type: str | Type,
+                 base_type: str | DataType,
                  const: bool = False,
                  pointer: bool | int = False,
                  volatile: bool = False,
                  array: ArraySpec = None) -> None:  # Only used for typedefs to other array types
         super().__init__(None)
-        self.base_type = base_type
+        if isinstance(base_type, FunctionPointer):
+            raise TypeError("Type cannot wrap FunctionPointer; pass FunctionPointer directly")
+        if not isinstance(base_type, (str, DataType)):
+            raise TypeError(f'base_type: Expected "str" | "DataType", got {str(type(base_type))}')
+        self.base_type: str | DataType = base_type
         self.const = const
         self.volatile = volatile
         self.pointer: int = _normalize_pointer(pointer)
@@ -574,7 +589,7 @@ def _wrap_anonymous_data_type(data_type: DataType) -> DataType | Declaration:
     return data_type
 
 
-class StructMember(Element):
+class StructMember(Element):  # pylint: disable=too-many-instance-attributes
     """
     A member field of a C ``struct``.
 
@@ -593,6 +608,7 @@ class StructMember(Element):
         volatile: When ``True``, qualifies the pointer (``* volatile``) if ``pointer`` is set,
             or qualifies the value type (``volatile T``) when ``not pointer``.
         bit_width: Optional bit-field width (emits ``name : <bit_width>``).
+        comment: Optional trailing comment (``str`` for ``// ...`` or :class:`Comment`).
     """
     def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                  name: str,
@@ -601,13 +617,15 @@ class StructMember(Element):
                  pointer: bool | int = False,
                  array: ArraySpec = None,
                  volatile: bool = False,
-                 bit_width: int | None = None) -> None:
+                 bit_width: int | None = None,
+                 comment: CommentInput = None) -> None:
         self.name = name
         self.const = const
         self.volatile = volatile
         self.pointer: int = _normalize_pointer(pointer)
         self.array: ArraySpec = _validate_array_spec(array)
         self.bit_width: int | None = _validate_bit_width(bit_width, self.pointer, self.array)
+        self.comment: Comment | None = _normalize_comment(comment)
         self.data_type: DataType | Declaration
         if isinstance(data_type, DataType):
             self.data_type = _wrap_anonymous_data_type(data_type)
@@ -668,7 +686,8 @@ class Struct(DataType):
                     pointer: bool | int = False,
                     array: ArraySpec = None,
                     volatile: bool = False,
-                    bit_width: int | None = None) -> StructMember:
+                    bit_width: int | None = None,
+                    comment: CommentInput = None) -> StructMember:
         """
         Creates a new :class:`StructMember` and appends it to this struct.
 
@@ -681,11 +700,12 @@ class Struct(DataType):
             array: Optional array dimension specification.
             volatile: When ``True``, qualifies the pointer if ``pointer`` is set, or the value type otherwise.
             bit_width: Optional bit-field width (emits ``name : <bit_width>``).
+            comment: Optional trailing comment (``str`` for ``// ...`` or :class:`Comment`).
 
         Returns:
             The newly created :class:`StructMember`.
         """
-        member = StructMember(name, data_type, const, pointer, array, volatile, bit_width)
+        member = StructMember(name, data_type, const, pointer, array, volatile, bit_width, comment=comment)
         self.members.append(member)
         return member
 
@@ -703,6 +723,7 @@ class UnionMember(StructMember):
         array: Optional array dimension specification.
         volatile: When ``True``, qualifies the pointer if ``pointer`` is set, or the value type otherwise.
         bit_width: Optional bit-field width (emits ``name : <bit_width>``).
+        comment: Optional trailing comment (``str`` for ``// ...`` or :class:`Comment`).
     """
 
 
@@ -753,7 +774,8 @@ class Union(DataType):
                     pointer: bool | int = False,
                     array: ArraySpec = None,
                     volatile: bool = False,
-                    bit_width: int | None = None) -> UnionMember:
+                    bit_width: int | None = None,
+                    comment: CommentInput = None) -> UnionMember:
         """
         Creates a new :class:`UnionMember` and appends it to this union.
 
@@ -766,11 +788,12 @@ class Union(DataType):
             array: Optional array dimension specification.
             volatile: When ``True``, qualifies the pointer if ``pointer`` is set, or the value type otherwise.
             bit_width: Optional bit-field width (emits ``name : <bit_width>``).
+            comment: Optional trailing comment (``str`` for ``// ...`` or :class:`Comment`).
 
         Returns:
             The newly created :class:`UnionMember`.
         """
-        member = UnionMember(name, data_type, const, pointer, array, volatile, bit_width)
+        member = UnionMember(name, data_type, const, pointer, array, volatile, bit_width, comment=comment)
         self.members.append(member)
         return member
 
@@ -784,14 +807,17 @@ class EnumMember(Element):
         value: Optional explicit integer, string expression, or :class:`Element` value.
         prefix: Optional prefix prepended to ``name`` when rendered (automatically
             inherited when added to an :class:`Enum`).
+        comment: Optional trailing comment (``str`` for ``// ...`` or :class:`Comment`).
     """
     def __init__(self,
                  name: str,
                  value: int | str | Element | None = None,
-                 prefix: str = "") -> None:
+                 prefix: str = "",
+                 comment: CommentInput = None) -> None:
         self.name = name
         self.prefix = prefix
         self.parent: Enum | None = None
+        self.comment: Comment | None = _normalize_comment(comment)
         self.value: str | Element | None
         if value is None:
             self.value = None
@@ -897,18 +923,20 @@ class Enum(DataType):
 
     def make_member(self,
                     name: str,
-                    value: int | str | Element | None = None) -> EnumMember:
+                    value: int | str | Element | None = None,
+                    comment: CommentInput = None) -> EnumMember:
         """
         Creates a new :class:`EnumMember`, appends it to this enum, and returns it.
 
         Args:
             name: Enumerator identifier name (without ``prefix``).
             value: Optional explicit integer, string expression, or :class:`Element` value.
+            comment: Optional trailing comment (``str`` for ``// ...`` or :class:`Comment`).
 
         Returns:
             The newly created :class:`EnumMember`.
         """
-        member = EnumMember(name, value, prefix=self.prefix)
+        member = EnumMember(name, value, prefix=self.prefix, comment=comment)
         member.parent = self
         self.members.append(member)
         return member
@@ -1118,7 +1146,7 @@ def _are_data_types_compatible(first: DataType | Declaration, second: DataType |
         )
         if isinstance(first.base_type, str) and isinstance(second.base_type, str):
             return same_qualifiers and first.base_type == second.base_type
-        if isinstance(first.base_type, Type) and isinstance(second.base_type, Type):
+        if isinstance(first.base_type, DataType) and isinstance(second.base_type, DataType):
             return same_qualifiers and _are_data_types_compatible(first.base_type, second.base_type)
         return False
     if type(first) is type(second) and isinstance(first, (Struct, Union, Enum, TypeDef)):
@@ -1285,12 +1313,206 @@ class Statement(Element):
             raise NotImplementedError(str(type(elem)))
 
 
+_SIMPLE_C_ESCAPES: dict[str, str] = {
+    "\\": "\\\\",
+    '"': '\\"',
+    "\n": "\\n",
+    "\r": "\\r",
+    "\t": "\\t",
+}
+
+
+def _escape_c_string(text: str) -> str:
+    out: list[str] = []
+    length = len(text)
+    for idx, ch in enumerate(text):
+        mapped = _SIMPLE_C_ESCAPES.get(ch)
+        if mapped is not None:
+            out.append(mapped)
+        elif ch == "\0":
+            next_is_octal = (idx + 1 < length) and ("0" <= text[idx + 1] <= "7")
+            out.append("\\000" if next_is_octal else "\\0")
+        elif ord(ch) < 32 or ord(ch) == 127:
+            out.append(f"\\{ord(ch):03o}")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 class StringLiteral(Element):
     """
-    String literal
+    Double-quoted C string literal (single-line or multi-line concatenated).
+
+    Args:
+        text: Raw or unescaped string content, or a sequence of string chunks for
+            adjacent C string literals.
+        escape: When ``True``, escapes special C characters (``\\``, ``"``, ``\\n``,
+            ``\\r``, ``\\t``, ``\\0``, and control bytes). Defaults to ``False``.
+        multiline: When ``True``, splits multi-line text (or sequence chunks) across
+            indented lines as adjacent C string literals. Defaults to ``False``.
     """
-    def __init__(self, text: str) -> None:
-        self.text = text
+    def __init__(
+        self,
+        text: str | PySequence[str],
+        *,
+        escape: bool = False,
+        multiline: bool = False,
+    ) -> None:
+        self.escape = escape
+        self.multiline = multiline
+        raw_segments: list[str]
+        if isinstance(text, str):
+            self.text = text
+            raw_segments = text.splitlines(keepends=True) if (multiline and text) else [text]
+        elif isinstance(text, PySequence):
+            for item in text:
+                if not isinstance(item, str):
+                    raise TypeError(f'StringLiteral sequence items must be "str", got {str(type(item))}')
+            raw_segments = list(text) if len(text) > 0 else [""]
+            self.text = "".join(raw_segments)
+        else:
+            raise TypeError(f'text: Expected "str" | Sequence[str], got {str(type(text))}')
+        self.segments: list[str] = [_escape_c_string(seg) for seg in raw_segments] if escape else raw_segments
+
+
+def _normalize_designator(designator: str | int | None) -> str | None:
+    if designator is None:
+        return None
+    if isinstance(designator, bool):
+        raise TypeError('designator: Invalid type "bool"')
+    if isinstance(designator, int):
+        return f"[{designator}]"
+    if isinstance(designator, str):
+        if not designator:
+            raise ValueError("designator must not be empty")
+        return designator if designator.startswith((".", "[")) else f".{designator}"
+    raise TypeError(f'designator: Expected "str" | "int" | None, got {str(type(designator))}')
+
+
+class InitializerEntry(Element):
+    """
+    Single entry inside an :class:`Initializer` with optional C99 designator and trailing comment.
+
+    Args:
+        value: Entry initializer value (scalar, string expression, :class:`Element`,
+            ``list``, ``dict``, or nested :class:`Initializer`).
+        designator: Optional struct field designator (``"field"`` or ``".field"``) or
+            integer array index designator (``0`` -> ``"[0]"``).
+        comment: Optional trailing comment (``str`` for ``// ...`` or :class:`Comment`).
+    """
+    def __init__(
+        self,
+        value: Any,
+        *,
+        designator: str | int | None = None,
+        comment: CommentInput = None,
+    ) -> None:
+        self.value = value
+        self.designator: str | None = _normalize_designator(designator)
+        self.comment: Comment | None = _normalize_comment(comment)
+
+
+class InitializerRow(Element):
+    """
+    Group of flat array initializer values emitted on a single line without nested braces,
+    optionally followed by a trailing comment.
+
+    Args:
+        values: Non-empty sequence of flat initializer values for one row.
+        comment: Optional trailing comment (``str`` for ``// ...`` or :class:`Comment`).
+    """
+    def __init__(
+        self,
+        values: PySequence[Any],
+        *,
+        comment: CommentInput = None,
+    ) -> None:
+        if isinstance(values, (str, bytes)) or not isinstance(values, PySequence):
+            raise TypeError(f"values: Expected Sequence, got {str(type(values))}")
+        if len(values) == 0:
+            raise ValueError("InitializerRow requires at least one value")
+        self.values: list[Any] = list(values)
+        self.comment: Comment | None = _normalize_comment(comment)
+
+
+class Initializer(Element):
+    """
+    Formatted C brace-enclosed array or struct initializer (``{ ... }``).
+
+    Args:
+        items: Optional sequence of values / :class:`InitializerEntry` / :class:`InitializerRow`
+            objects, or a mapping of ``field_name -> value`` for designated struct initializers.
+        multiline: When ``True`` (the default), formats non-empty entries across indented lines.
+            When ``False``, renders inline on a single line (unless an entry has a
+            :class:`LineComment`).
+        items_per_line: Optional positive integer chunk size for wrapping flat array elements
+            into rows of up to ``items_per_line`` values per line.
+        trailing_comma: When ``True`` (the default), appends a trailing comma after the final
+            entry in multi-line mode.
+        space_around_equals: When ``True`` (the default), emits spaces around ``=`` in
+            designated entries (``.field = value``).
+    """
+    def __init__(
+        self,
+        items: PySequence[Any] | Mapping[str | int, Any] | None = None,
+        *,
+        multiline: bool = True,
+        items_per_line: int | None = None,
+        trailing_comma: bool = True,
+        space_around_equals: bool = True,
+    ) -> None:
+        if items_per_line is not None:
+            if isinstance(items_per_line, bool) or not isinstance(items_per_line, int):
+                raise TypeError(f'items_per_line: Expected "int" | None, got {str(type(items_per_line))}')
+            if items_per_line < 1:
+                raise ValueError(f"items_per_line must be >= 1, got {items_per_line}")
+        self.multiline = multiline
+        self.items_per_line = items_per_line
+        self.trailing_comma = trailing_comma
+        self.space_around_equals = space_around_equals
+        self.items: list[Any] = []
+        if items is not None:
+            if isinstance(items, Mapping):
+                for key, val in items.items():
+                    if isinstance(val, InitializerEntry) and val.designator is None:
+                        self.items.append(InitializerEntry(val.value, designator=key, comment=val.comment))
+                    else:
+                        self.items.append(InitializerEntry(val, designator=key))
+            elif isinstance(items, PySequence) and not isinstance(items, (str, bytes)):
+                self.items.extend(items)
+            else:
+                raise TypeError(f"items: Expected Sequence or Mapping, got {str(type(items))}")
+
+    def __len__(self) -> int:
+        return len(self.items)
+
+    def append(
+        self,
+        value: Any,
+        *,
+        designator: str | int | None = None,
+        comment: CommentInput = None,
+    ) -> "Initializer":
+        """
+        Appends an item (or designated/commented :class:`InitializerEntry`) to this initializer.
+        """
+        if designator is not None or comment is not None:
+            self.items.append(InitializerEntry(value, designator=designator, comment=comment))
+        else:
+            self.items.append(value)
+        return self
+
+    def add_row(
+        self,
+        values: PySequence[Any],
+        *,
+        comment: CommentInput = None,
+    ) -> "Initializer":
+        """
+        Appends a flat multi-element :class:`InitializerRow` on a single line.
+        """
+        self.items.append(InitializerRow(values, comment=comment))
+        return self
 
 
 class Sequence:
