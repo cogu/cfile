@@ -22,6 +22,12 @@ Notable changes.
   * GCC/embedded helpers and escape hatches: `C.attr_packed`, `C.attr_aligned`, `C.attr_section`, `C.attr_weak`,
     `C.gcc_attribute`, and `C.c23_attribute`
 
+### Changed
+
+* Make optional modifier parameters (`const`, `pointer`, `volatile`, `array`, `static`, `extern`, `params`,
+  `prefix`, `bit_width`, `comment`, etc.) keyword-only across `Type`, `Variable`, `StructMember`, `UnionMember`,
+  `TypeDef`, `Function`, `FunctionPointer`, `Enum`, and their corresponding `CFactory` methods
+
 ### Fixed
 
 * Emit portable `{0}` for empty aggregate initializers (`[]`, `{}`, and empty `Initializer`) when

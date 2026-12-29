@@ -554,13 +554,13 @@ class Type(DataType):
     """
     Data type
     """
-    def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def __init__(self,  # pylint: disable=too-many-arguments
                  base_type: str | DataType,
+                 *,
                  const: bool = False,
                  pointer: bool | int = False,
                  volatile: bool = False,
                  array: ArraySpec = None,  # Only used for typedefs to other array types
-                 *,
                  restrict: bool = False,
                  atomic: bool = False) -> None:
         super().__init__(None)
@@ -608,9 +608,10 @@ class FunctionPointer(DataType):
         array: Optional array specification (e.g. ``void (*handlers[4])(void)``).
         variadic: When ``True``, appends ``...`` to the parameter list.
     """
-    def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def __init__(self,  # pylint: disable=too-many-arguments
                  name: str | None = None,
                  return_type: str | DataType | None = None,
+                 *,
                  params: "Variable | FunctionPointer | PySequence[Variable | FunctionPointer] | None" = None,
                  const: bool = False,
                  volatile: bool = False,
@@ -648,14 +649,14 @@ class FunctionPointer(DataType):
         self.params.append(param)
         return self
 
-    def make_param(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def make_param(self,  # pylint: disable=too-many-arguments
                    name: str,
                    data_type: str | DataType,
+                   *,
                    const: bool = False,
                    pointer: bool | int = False,
                    array: ArraySpec = None,
                    volatile: bool = False,
-                   *,
                    restrict: bool = False,
                    atomic: bool = False,
                    register: bool = False,
@@ -711,16 +712,16 @@ class StructMember(Element):  # pylint: disable=too-many-instance-attributes
         atomic: When ``True``, adds the C11 ``_Atomic`` qualifier.
         attributes: Optional :class:`Attribute` or sequence of attributes applied to the member.
     """
-    def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def __init__(self,  # pylint: disable=too-many-arguments
                  name: str,
                  data_type: DataType | str | Declaration,
+                 *,
                  const: bool = False,
                  pointer: bool | int = False,
                  array: ArraySpec = None,
                  volatile: bool = False,
                  bit_width: int | None = None,
                  comment: CommentInput = None,
-                 *,
                  restrict: bool = False,
                  atomic: bool = False,
                  attributes: AttributeInput = None) -> None:
@@ -792,16 +793,16 @@ class Struct(DataType):
             raise ValueError("FunctionPointer added directly to Struct must have a name")
         self.members.append(member)
 
-    def make_member(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def make_member(self,  # pylint: disable=too-many-arguments
                     name: str,
                     data_type: str | DataType | Declaration,
+                    *,
                     const: bool = False,
                     pointer: bool | int = False,
                     array: ArraySpec = None,
                     volatile: bool = False,
                     bit_width: int | None = None,
                     comment: CommentInput = None,
-                    *,
                     restrict: bool = False,
                     atomic: bool = False,
                     attributes: AttributeInput = None) -> StructMember:
@@ -828,11 +829,11 @@ class Struct(DataType):
         member = StructMember(
             name,
             data_type,
-            const,
-            pointer,
-            array,
-            volatile,
-            bit_width,
+            const=const,
+            pointer=pointer,
+            array=array,
+            volatile=volatile,
+            bit_width=bit_width,
             comment=comment,
             restrict=restrict,
             atomic=atomic,
@@ -903,16 +904,16 @@ class Union(DataType):
             raise ValueError("FunctionPointer added directly to Union must have a name")
         self.members.append(member)
 
-    def make_member(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def make_member(self,  # pylint: disable=too-many-arguments
                     name: str,
                     data_type: str | DataType | Declaration,
+                    *,
                     const: bool = False,
                     pointer: bool | int = False,
                     array: ArraySpec = None,
                     volatile: bool = False,
                     bit_width: int | None = None,
                     comment: CommentInput = None,
-                    *,
                     restrict: bool = False,
                     atomic: bool = False,
                     attributes: AttributeInput = None) -> UnionMember:
@@ -939,11 +940,11 @@ class Union(DataType):
         member = UnionMember(
             name,
             data_type,
-            const,
-            pointer,
-            array,
-            volatile,
-            bit_width,
+            const=const,
+            pointer=pointer,
+            array=array,
+            volatile=volatile,
+            bit_width=bit_width,
             comment=comment,
             restrict=restrict,
             atomic=atomic,
@@ -1021,8 +1022,8 @@ class Enum(DataType):
                      | Mapping[str, int | str | Element | None]
                      | None
                  ) = None,
-                 prefix: str = "",
                  *,
+                 prefix: str = "",
                  attributes: AttributeInput = None) -> None:
         super().__init__(name)
         self.prefix = prefix
@@ -1105,14 +1106,14 @@ class TypeDef(DataType):
     """
     Type definition (typedef)
     """
-    def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-instance-attributes
+    def __init__(self,  # pylint: disable=too-many-arguments,too-many-instance-attributes
                  name: str,
                  base_type: str | DataType | Declaration,
+                 *,
                  const: bool = False,
                  pointer: bool | int = False,
                  volatile: bool = False,
                  array: ArraySpec = None,
-                 *,
                  restrict: bool = False,
                  atomic: bool = False,
                  attributes: AttributeInput = None) -> None:
@@ -1162,16 +1163,16 @@ class Variable(Element):
     """
     Variable declaration
     """
-    def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-instance-attributes
+    def __init__(self,  # pylint: disable=too-many-arguments,too-many-instance-attributes
                  name: str,
                  data_type: str | DataType | Declaration,
+                 *,
                  const: bool = False,
                  pointer: bool | int = False,
                  extern: bool = False,
                  static: bool = False,
                  array: ArraySpec = None,
                  volatile: bool = False,
-                 *,
                  restrict: bool = False,
                  atomic: bool = False,
                  register: bool = False,
@@ -1232,16 +1233,16 @@ class Function(Element):
     Function declaration
     """
     def __init__(
-        self,  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-instance-attributes
+        self,  # pylint: disable=too-many-arguments,too-many-instance-attributes
         name: str,
         return_type: str | DataType | None = None,
+        *,
         static: bool = False,
         const: bool = False,  # const function (as seen in C++)
         extern: bool = False,
         params: Variable | FunctionPointer | PySequence[Variable | FunctionPointer] | None = None,
         inline: bool = False,
         variadic: bool = False,
-        *,
         attributes: AttributeInput = None,
     ) -> None:
         self.name = name
@@ -1276,14 +1277,14 @@ class Function(Element):
         self.params.append(param)
         return self
 
-    def make_param(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def make_param(self,  # pylint: disable=too-many-arguments
                    name: str,
                    data_type: str | DataType,
+                   *,
                    const: bool = False,
                    pointer: bool | int = False,
                    array: ArraySpec = None,
                    volatile: bool = False,
-                   *,
                    restrict: bool = False,
                    atomic: bool = False,
                    register: bool = False,

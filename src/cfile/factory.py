@@ -437,16 +437,16 @@ class CFactory:  # pylint: disable=too-many-public-methods
         return seq
 
     def function(
-        self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self,  # pylint: disable=too-many-arguments
         name: str,
         return_type: str | core.DataType | None = None,
+        *,
         static: bool = False,
         const: bool = False,  # This is not const of the return type
         extern: bool = False,
         params: core.Variable | core.FunctionPointer | PySequence[core.Variable | core.FunctionPointer] | None = None,
         inline: bool = False,
         variadic: bool = False,
-        *,
         attributes: core.AttributeInput = None,
     ) -> core.Function:
         """
@@ -474,19 +474,20 @@ class CFactory:  # pylint: disable=too-many-public-methods
         return core.Function(
             name,
             return_type,
-            static,
-            const,
-            extern,
-            params,
-            inline,
-            variadic,
+            static=static,
+            const=const,
+            extern=extern,
+            params=params,
+            inline=inline,
+            variadic=variadic,
             attributes=attributes,
         )
 
     def function_pointer(
-        self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self,  # pylint: disable=too-many-arguments
         name: str | None = None,
         return_type: str | core.DataType | None = None,
+        *,
         params: core.Variable | core.FunctionPointer | PySequence[core.Variable | core.FunctionPointer] | None = None,
         const: bool = False,
         volatile: bool = False,
@@ -510,15 +511,23 @@ class CFactory:  # pylint: disable=too-many-public-methods
         Returns:
             A new :class:`~cfile.core.FunctionPointer` instance.
         """
-        return core.FunctionPointer(name, return_type, params, const, volatile, array, variadic)
+        return core.FunctionPointer(
+            name,
+            return_type,
+            params=params,
+            const=const,
+            volatile=volatile,
+            array=array,
+            variadic=variadic,
+        )
 
-    def type(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def type(self,  # pylint: disable=too-many-arguments
              type_ref: str | core.DataType,
+             *,
              const: bool = False,
              pointer: bool | int = False,
              volatile: bool = False,
              array: core.ArraySpec = None,
-             *,
              restrict: bool = False,
              atomic: bool = False) -> core.Type:
         """
@@ -538,18 +547,26 @@ class CFactory:  # pylint: disable=too-many-public-methods
         Returns:
             A new :class:`~cfile.core.Type` instance.
         """
-        return core.Type(type_ref, const, pointer, volatile, array, restrict=restrict, atomic=atomic)
+        return core.Type(
+            type_ref,
+            const=const,
+            pointer=pointer,
+            volatile=volatile,
+            array=array,
+            restrict=restrict,
+            atomic=atomic,
+        )
 
-    def struct_member(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def struct_member(self,  # pylint: disable=too-many-arguments
                       name: str,
                       data_type: str | core.DataType | core.Declaration,
+                      *,
                       const: bool = False,
                       pointer: bool | int = False,
                       array: core.ArraySpec = None,
                       volatile: bool = False,
                       bit_width: int | None = None,
                       comment: core.CommentInput = None,
-                      *,
                       restrict: bool = False,
                       atomic: bool = False,
                       attributes: core.AttributeInput = None) -> core.StructMember:
@@ -578,11 +595,11 @@ class CFactory:  # pylint: disable=too-many-public-methods
         return core.StructMember(
             name,
             data_type,
-            const,
-            pointer,
-            array,
-            volatile,
-            bit_width,
+            const=const,
+            pointer=pointer,
+            array=array,
+            volatile=volatile,
+            bit_width=bit_width,
             comment=comment,
             restrict=restrict,
             atomic=atomic,
@@ -616,16 +633,16 @@ class CFactory:  # pylint: disable=too-many-public-methods
         """
         return core.Struct(name, members, attributes=attributes)
 
-    def union_member(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def union_member(self,  # pylint: disable=too-many-arguments
                      name: str,
                      data_type: str | core.DataType | core.Declaration,
+                     *,
                      const: bool = False,
                      pointer: bool | int = False,
                      array: core.ArraySpec = None,
                      volatile: bool = False,
                      bit_width: int | None = None,
                      comment: core.CommentInput = None,
-                     *,
                      restrict: bool = False,
                      atomic: bool = False,
                      attributes: core.AttributeInput = None) -> core.UnionMember:
@@ -654,11 +671,11 @@ class CFactory:  # pylint: disable=too-many-public-methods
         return core.UnionMember(
             name,
             data_type,
-            const,
-            pointer,
-            array,
-            volatile,
-            bit_width,
+            const=const,
+            pointer=pointer,
+            array=array,
+            volatile=volatile,
+            bit_width=bit_width,
             comment=comment,
             restrict=restrict,
             atomic=atomic,
@@ -719,8 +736,8 @@ class CFactory:  # pylint: disable=too-many-public-methods
                  | Mapping[str, int | str | core.Element | None]
                  | None
              ) = None,
-             prefix: str = "",
              *,
+             prefix: str = "",
              attributes: core.AttributeInput = None) -> core.Enum:
         """
         Creates a C ``enum`` type entity.
@@ -741,18 +758,18 @@ class CFactory:  # pylint: disable=too-many-public-methods
         Returns:
             A new :class:`~cfile.core.Enum` instance.
         """
-        return core.Enum(name, members, prefix, attributes=attributes)
+        return core.Enum(name, members, prefix=prefix, attributes=attributes)
 
-    def variable(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def variable(self,  # pylint: disable=too-many-arguments
                  name: str,
                  data_type: str | core.DataType | core.Declaration,
+                 *,
                  const: bool = False,
                  pointer: bool | int = False,
                  extern: bool = False,
                  static: bool = False,
                  array: core.ArraySpec = None,
                  volatile: bool = False,
-                 *,
                  restrict: bool = False,
                  atomic: bool = False,
                  register: bool = False,
@@ -793,12 +810,12 @@ class CFactory:  # pylint: disable=too-many-public-methods
         return core.Variable(
             name,
             data_type,
-            const,
-            pointer,
-            extern,
-            static,
-            array,
-            volatile,
+            const=const,
+            pointer=pointer,
+            extern=extern,
+            static=static,
+            array=array,
+            volatile=volatile,
             restrict=restrict,
             atomic=atomic,
             register=register,
@@ -806,14 +823,14 @@ class CFactory:  # pylint: disable=too-many-public-methods
             attributes=attributes,
         )
 
-    def typedef(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def typedef(self,  # pylint: disable=too-many-arguments
                 name: str,
                 base_type: str | core.DataType | core.Declaration,
+                *,
                 const: bool = False,
                 pointer: bool | int = False,
                 volatile: bool = False,
                 array: core.ArraySpec = None,
-                *,
                 restrict: bool = False,
                 atomic: bool = False,
                 attributes: core.AttributeInput = None) -> core.TypeDef:
@@ -843,23 +860,23 @@ class CFactory:  # pylint: disable=too-many-public-methods
         return core.TypeDef(
             name,
             base_type,
-            const,
-            pointer,
-            volatile,
-            array,
+            const=const,
+            pointer=pointer,
+            volatile=volatile,
+            array=array,
             restrict=restrict,
             atomic=atomic,
             attributes=attributes,
         )
 
-    def typedef_statement(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def typedef_statement(self,  # pylint: disable=too-many-arguments
                           name: str,
                           base_type: str | core.DataType | core.Declaration,
+                          *,
                           const: bool = False,
                           pointer: bool | int = False,
                           volatile: bool = False,
                           array: core.ArraySpec = None,
-                          *,
                           restrict: bool = False,
                           atomic: bool = False,
                           attributes: core.AttributeInput = None) -> core.Statement:
@@ -894,10 +911,10 @@ class CFactory:  # pylint: disable=too-many-public-methods
                 core.TypeDef(
                     name,
                     base_type,
-                    const,
-                    pointer,
-                    volatile,
-                    array,
+                    const=const,
+                    pointer=pointer,
+                    volatile=volatile,
+                    array=array,
                     restrict=restrict,
                     atomic=atomic,
                     attributes=attributes,
