@@ -2643,6 +2643,62 @@ class TestRestrictAndAtomicQualifiers(unittest.TestCase):
         with self.assertRaises(ValueError):
             C.multi_declaration(a1, a2)
 
+    def test_register_and_thread_local_storage_classes(self) -> None:
+        C = cfile.CFactory()
+        c99_w = cfile.Writer(cfile.StyleOptions(standard=cfile.CStd.C99))
+        c11_w = cfile.Writer(cfile.StyleOptions(standard=cfile.CStd.C11))
+        c23_w = cfile.Writer(cfile.StyleOptions(standard=cfile.CStd.C23))
+
+        # register variable, parameter, and multi-declaration
+        reg_i = C.variable("i", "int", register=True)
+        reg_j = C.variable("j", "int", register=True)
+        self.assertEqual("register int i = 0;", c99_w.write_str(C.declaration_statement(reg_i, 0)))
+        self.assertEqual(
+            "register int i = 0, j = 1;",
+            c99_w.write_str(C.multi_declaration_statement((reg_i, 0), (reg_j, 1))),
+        )
+        fn = C.function("hot_loop", "void")
+        fn.make_param("count", "size_t", register=True)
+        self.assertEqual("void hot_loop(register size_t count);", c99_w.write_str(C.declaration_statement(fn)))
+
+        # thread_local adapts to CStd (< C23 -> _Thread_local, >= C23 -> thread_local)
+        tls = C.variable("last_err", "int", thread_local=True)
+        static_tls = C.variable("tls_buf", "uint8_t", static=True, array=16, thread_local=True)
+        extern_tls = C.variable("shared_ctx", "ctx_t", pointer=True, extern=True, thread_local=True)
+
+        self.assertEqual("_Thread_local int last_err = 0;", c99_w.write_str(C.declaration_statement(tls, 0)))
+        self.assertEqual("_Thread_local int last_err = 0;", c11_w.write_str(C.declaration_statement(tls, 0)))
+        self.assertEqual("thread_local int last_err = 0;", c23_w.write_str(C.declaration_statement(tls, 0)))
+
+        self.assertEqual(
+            "static _Thread_local uint8_t tls_buf[16];",
+            c11_w.write_str(C.declaration_statement(static_tls)),
+        )
+        self.assertEqual(
+            "static thread_local uint8_t tls_buf[16];",
+            c23_w.write_str(C.declaration_statement(static_tls)),
+        )
+        self.assertEqual(
+            "extern _Thread_local ctx_t* shared_ctx;",
+            c11_w.write_str(C.declaration_statement(extern_tls)),
+        )
+        self.assertEqual(
+            "extern thread_local ctx_t* shared_ctx;",
+            c23_w.write_str(C.declaration_statement(extern_tls)),
+        )
+
+        # Invalid storage class combinations
+        with self.assertRaises(ValueError):
+            C.variable("bad1", "int", static=True, extern=True)
+        with self.assertRaises(ValueError):
+            C.variable("bad2", "int", static=True, register=True)
+        with self.assertRaises(ValueError):
+            C.variable("bad3", "int", extern=True, register=True)
+        with self.assertRaises(ValueError):
+            C.variable("bad4", "int", register=True, thread_local=True)
+        with self.assertRaises(ValueError):
+            C.multi_declaration(tls, C.variable("plain", "int"))
+
 
 if __name__ == '__main__':
     unittest.main()

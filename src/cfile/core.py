@@ -598,7 +598,8 @@ class FunctionPointer(DataType):
                    volatile: bool = False,
                    *,
                    restrict: bool = False,
-                   atomic: bool = False) -> "FunctionPointer":
+                   atomic: bool = False,
+                   register: bool = False) -> "FunctionPointer":
         """
         Creates a new :class:`Variable` from arguments and appends it as a parameter.
         """
@@ -611,6 +612,7 @@ class FunctionPointer(DataType):
             volatile=volatile,
             restrict=restrict,
             atomic=atomic,
+            register=register,
         )
         return self.append(param)
 
@@ -1086,7 +1088,13 @@ class Variable(Element):
                  volatile: bool = False,
                  *,
                  restrict: bool = False,
-                 atomic: bool = False) -> None:
+                 atomic: bool = False,
+                 register: bool = False,
+                 thread_local: bool = False) -> None:
+        if static and extern:
+            raise ValueError("static and extern cannot be combined on the same Variable")
+        if register and (static or extern or thread_local):
+            raise ValueError("register cannot be combined with static, extern, or thread_local")
         self.name = name
         self.const = const
         self.volatile = volatile
@@ -1094,6 +1102,8 @@ class Variable(Element):
         self.pointer: int = _normalize_pointer(pointer)
         self.extern = extern
         self.static = static
+        self.register = register
+        self.thread_local = thread_local
         self.array: ArraySpec = _validate_array_spec(array)
         self.data_type: DataType | Declaration
         if isinstance(data_type, DataType):
@@ -1112,20 +1122,19 @@ class Variable(Element):
         """
         Returns the status of named qualifier
         """
-        if name == "const":
-            return self.const
-        if name == "volatile":
-            return self.volatile
-        if name in ("_Atomic", "atomic"):
-            return self.atomic
-        if name == "restrict":
-            return self.restrict
-        if name == "static":
-            return self.static
-        if name == "extern":
-            return self.extern
-        else:
-            raise KeyError(name)
+        qualifiers = {
+            "const": self.const,
+            "volatile": self.volatile,
+            "_Atomic": self.atomic,
+            "atomic": self.atomic,
+            "restrict": self.restrict,
+            "static": self.static,
+            "extern": self.extern,
+            "register": self.register,
+            "_Thread_local": self.thread_local,
+            "thread_local": self.thread_local,
+        }
+        return qualifiers[name]
 
     def __str__(self) -> str:
         return self.name
@@ -1186,7 +1195,8 @@ class Function(Element):
                    volatile: bool = False,
                    *,
                    restrict: bool = False,
-                   atomic: bool = False) -> "Function":
+                   atomic: bool = False,
+                   register: bool = False) -> "Function":
         """
         Creates new Variable from arguments and adds as parameter
         """
@@ -1199,6 +1209,7 @@ class Function(Element):
             volatile=volatile,
             restrict=restrict,
             atomic=atomic,
+            register=register,
         )
         return self.append(param)
 
@@ -1293,10 +1304,12 @@ class MultiDeclaration(Element):
                 "Pointer flag on MultiDeclaration variables must be set on Variable(pointer=True), not Type"
             )
 
-        def _var_decl_spec(var: Variable) -> tuple[bool, bool, bool, bool, bool]:
+        def _var_decl_spec(var: Variable) -> tuple[bool, bool, bool, bool, bool, bool, bool]:
             return (
                 var.static,
                 var.extern,
+                var.register,
+                var.thread_local,
                 var.const and not var.pointer,
                 var.volatile and not var.pointer,
                 var.atomic and not var.pointer,

@@ -968,14 +968,24 @@ class Writer(Formatter):
         """
         self._write(elem.name)
 
-    def _write_variable_declaration(self, elem: core.Variable) -> None:
-        """
-        Writes variable declaration
-        """
+    def _write_variable_storage_classes(self, elem: core.Variable) -> None:
         if elem.static:
             self._write("static ")
         if elem.extern:
             self._write("extern ")
+        if elem.register:
+            self._write("register ")
+        if elem.thread_local:
+            if self.style.standard >= c_style.CStd.C23:
+                self._write("thread_local ")
+            else:
+                self._write("_Thread_local ")
+
+    def _write_variable_declaration(self, elem: core.Variable) -> None:
+        """
+        Writes variable declaration
+        """
+        self._write_variable_storage_classes(elem)
         self._write_declarator(
             elem.data_type,
             elem.name,

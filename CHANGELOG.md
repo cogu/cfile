@@ -13,6 +13,8 @@ Notable changes.
 * C99 `restrict` pointer qualifier and C11 `_Atomic` type qualifier (`restrict=True`, `atomic=True`) on `Type`,
   `TypeDef`, `Variable`, `StructMember`, `UnionMember`, and parameter helpers (`Function.make_param`,
   `FunctionPointer.make_param`)
+* `register` and `thread_local` storage-class specifiers on `Variable` (`C.variable`, `Function.make_param`,
+  `FunctionPointer.make_param`), emitting `_Thread_local` before `CStd.C23` and `thread_local` in `CStd.C23`
 
 ### Fixed
 

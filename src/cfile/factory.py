@@ -726,7 +726,9 @@ class CFactory:  # pylint: disable=too-many-public-methods
                  volatile: bool = False,
                  *,
                  restrict: bool = False,
-                 atomic: bool = False) -> core.Variable:
+                 atomic: bool = False,
+                 register: bool = False,
+                 thread_local: bool = False) -> core.Variable:
         """
         Creates a C variable entity.
 
@@ -751,6 +753,9 @@ class CFactory:  # pylint: disable=too-many-public-methods
                 or qualifies the value type (``volatile T``) when ``not pointer``.
             restrict: When ``True``, adds the C99 ``restrict`` qualifier (pointer types only).
             atomic: When ``True``, adds the C11 ``_Atomic`` qualifier.
+            register: When ``True``, adds the ``register`` storage class specifier.
+            thread_local: When ``True``, adds ``_Thread_local`` (before C23) or ``thread_local``
+                (in C23 and later).
 
         Returns:
             A new :class:`~cfile.core.Variable` instance.
@@ -766,6 +771,8 @@ class CFactory:  # pylint: disable=too-many-public-methods
             volatile,
             restrict=restrict,
             atomic=atomic,
+            register=register,
+            thread_local=thread_local,
         )
 
     def typedef(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
