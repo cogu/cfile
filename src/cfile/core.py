@@ -554,7 +554,7 @@ class Type(DataType):
     """
     Data type
     """
-    def __init__(self,  # pylint: disable=too-many-arguments
+    def __init__(self,
                  base_type: str | DataType,
                  *,
                  const: bool = False,
@@ -608,7 +608,7 @@ class FunctionPointer(DataType):
         array: Optional array specification (e.g. ``void (*handlers[4])(void)``).
         variadic: When ``True``, appends ``...`` to the parameter list.
     """
-    def __init__(self,  # pylint: disable=too-many-arguments
+    def __init__(self,
                  name: str | None = None,
                  return_type: str | DataType | None = None,
                  *,
@@ -649,7 +649,7 @@ class FunctionPointer(DataType):
         self.params.append(param)
         return self
 
-    def make_param(self,  # pylint: disable=too-many-arguments
+    def make_param(self,
                    name: str,
                    data_type: str | DataType,
                    *,
@@ -688,7 +688,7 @@ def _wrap_anonymous_data_type(data_type: DataType) -> DataType | Declaration:
     return data_type
 
 
-class StructMember(Element):  # pylint: disable=too-many-instance-attributes
+class StructMember(Element):
     """
     A member field of a C ``struct``.
 
@@ -712,7 +712,7 @@ class StructMember(Element):  # pylint: disable=too-many-instance-attributes
         atomic: When ``True``, adds the C11 ``_Atomic`` qualifier.
         attributes: Optional :class:`Attribute` or sequence of attributes applied to the member.
     """
-    def __init__(self,  # pylint: disable=too-many-arguments
+    def __init__(self,
                  name: str,
                  data_type: DataType | str | Declaration,
                  *,
@@ -793,7 +793,7 @@ class Struct(DataType):
             raise ValueError("FunctionPointer added directly to Struct must have a name")
         self.members.append(member)
 
-    def make_member(self,  # pylint: disable=too-many-arguments
+    def make_member(self,
                     name: str,
                     data_type: str | DataType | Declaration,
                     *,
@@ -904,7 +904,7 @@ class Union(DataType):
             raise ValueError("FunctionPointer added directly to Union must have a name")
         self.members.append(member)
 
-    def make_member(self,  # pylint: disable=too-many-arguments
+    def make_member(self,
                     name: str,
                     data_type: str | DataType | Declaration,
                     *,
@@ -1106,7 +1106,7 @@ class TypeDef(DataType):
     """
     Type definition (typedef)
     """
-    def __init__(self,  # pylint: disable=too-many-arguments,too-many-instance-attributes
+    def __init__(self,
                  name: str,
                  base_type: str | DataType | Declaration,
                  *,
@@ -1163,7 +1163,7 @@ class Variable(Element):
     """
     Variable declaration
     """
-    def __init__(self,  # pylint: disable=too-many-arguments,too-many-instance-attributes
+    def __init__(self,
                  name: str,
                  data_type: str | DataType | Declaration,
                  *,
@@ -1233,7 +1233,7 @@ class Function(Element):
     Function declaration
     """
     def __init__(
-        self,  # pylint: disable=too-many-arguments,too-many-instance-attributes
+        self,
         name: str,
         return_type: str | DataType | None = None,
         *,
@@ -1277,7 +1277,7 @@ class Function(Element):
         self.params.append(param)
         return self
 
-    def make_param(self,  # pylint: disable=too-many-arguments
+    def make_param(self,
                    name: str,
                    data_type: str | DataType,
                    *,

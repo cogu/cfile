@@ -437,7 +437,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
         return seq
 
     def function(
-        self,  # pylint: disable=too-many-arguments
+        self,
         name: str,
         return_type: str | core.DataType | None = None,
         *,
@@ -484,7 +484,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
         )
 
     def function_pointer(
-        self,  # pylint: disable=too-many-arguments
+        self,
         name: str | None = None,
         return_type: str | core.DataType | None = None,
         *,
@@ -521,7 +521,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
             variadic=variadic,
         )
 
-    def type(self,  # pylint: disable=too-many-arguments
+    def type(self,
              type_ref: str | core.DataType,
              *,
              const: bool = False,
@@ -557,7 +557,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
             atomic=atomic,
         )
 
-    def struct_member(self,  # pylint: disable=too-many-arguments
+    def struct_member(self,
                       name: str,
                       data_type: str | core.DataType | core.Declaration,
                       *,
@@ -633,7 +633,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
         """
         return core.Struct(name, members, attributes=attributes)
 
-    def union_member(self,  # pylint: disable=too-many-arguments
+    def union_member(self,
                      name: str,
                      data_type: str | core.DataType | core.Declaration,
                      *,
@@ -760,7 +760,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
         """
         return core.Enum(name, members, prefix=prefix, attributes=attributes)
 
-    def variable(self,  # pylint: disable=too-many-arguments
+    def variable(self,
                  name: str,
                  data_type: str | core.DataType | core.Declaration,
                  *,
@@ -823,7 +823,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
             attributes=attributes,
         )
 
-    def typedef(self,  # pylint: disable=too-many-arguments
+    def typedef(self,
                 name: str,
                 base_type: str | core.DataType | core.Declaration,
                 *,
@@ -869,7 +869,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
             attributes=attributes,
         )
 
-    def typedef_statement(self,  # pylint: disable=too-many-arguments
+    def typedef_statement(self,
                           name: str,
                           base_type: str | core.DataType | core.Declaration,
                           *,

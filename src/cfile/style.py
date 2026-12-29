@@ -126,7 +126,7 @@ _default_type_qualifier_order = ['const', 'volatile', '_Atomic', 'type']
 _default_storage_class_order = ['static', 'extern', 'object']
 
 
-class StyleOptions:  # pylint: disable=too-many-instance-attributes,too-many-arguments,too-many-positional-arguments
+class StyleOptions:  # pylint: disable=too-many-positional-arguments
     """
     Formatting style options for :class:`~cfile.writer.Writer`.
 

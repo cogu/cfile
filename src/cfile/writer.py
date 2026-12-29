@@ -798,7 +798,7 @@ class Writer(Formatter):
     def _ends_with_pointer(base_type: core.DataType | core.Declaration) -> bool:
         return isinstance(base_type, core.Type) and base_type.pointer > 0 and not base_type.restrict
 
-    def _format_pointer_and_name(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def _format_pointer_and_name(self,
                                  base_type: core.DataType | core.Declaration,
                                  name: str,
                                  quals: _Qualifiers,
@@ -838,7 +838,7 @@ class Writer(Formatter):
             result += f" : {bit_width}"
         return result
 
-    def _write_declarator(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def _write_declarator(self,
                           base_type: core.DataType | core.Declaration,
                           name: str,
                           quals: _Qualifiers,
@@ -1074,7 +1074,7 @@ class Writer(Formatter):
             raise ValueError("FunctionPointer without name detected")
         self._write(elem.name)
 
-    def _write_function_pointer_declaration(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def _write_function_pointer_declaration(self,
                                             elem: core.FunctionPointer,
                                             name: str | None = None,
                                             extra_quals: _Qualifiers = _Qualifiers(),
