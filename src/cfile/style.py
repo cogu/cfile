@@ -122,7 +122,7 @@ class BraceWrapping:
         return wrapping
 
 
-_default_type_qualifier_order = ['const', 'volatile', 'type']
+_default_type_qualifier_order = ['const', 'volatile', '_Atomic', 'type']
 _default_storage_class_order = ['static', 'extern', 'object']
 
 
@@ -142,7 +142,7 @@ class StyleOptions:  # pylint: disable=too-many-instance-attributes,too-many-arg
         space_around_pointer_qualifiers: Placement of spaces around pointer qualifiers
             such as ``* const``.
         type_qualifier_order: Order of type qualifiers relative to ``"type"``
-            (defaults to ``['const', 'volatile', 'type']``).
+            (defaults to ``['const', 'volatile', '_Atomic', 'type']``).
         storage_class_order: Order of storage class specifiers relative to ``"object"``
             (defaults to ``['static', 'extern', 'object']``).
         short_functions_on_single_line: Controls when short or empty functions are

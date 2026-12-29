@@ -10,6 +10,9 @@ Notable changes.
   `CStd.C99`) for target C standard selection
 * `StyleOptions.initializer_brace_spaces` option (defaulting to `False`) to emit spaces inside single-line
   initializer braces (`{ 1, 2 }` and `{ 0 }` instead of `{1, 2}` and `{0}`)
+* C99 `restrict` pointer qualifier and C11 `_Atomic` type qualifier (`restrict=True`, `atomic=True`) on `Type`,
+  `TypeDef`, `Variable`, `StructMember`, `UnionMember`, and parameter helpers (`Function.make_param`,
+  `FunctionPointer.make_param`)
 
 ### Fixed
 

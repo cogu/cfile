@@ -2513,5 +2513,136 @@ class TestMultiLineInitializersAndStrings(unittest.TestCase):
         self.assertEqual(expected_multiline, spaced_desig.write_str(nested_init))
 
 
+class TestRestrictAndAtomicQualifiers(unittest.TestCase):
+
+    def test_restrict_on_pointers_and_parameters(self) -> None:
+        C = cfile.CFactory()
+        left_w = cfile.Writer(cfile.StyleOptions(pointer_alignment=style.Alignment.LEFT))
+        right_w = cfile.Writer(cfile.StyleOptions(pointer_alignment=style.Alignment.RIGHT))
+        mid_w = cfile.Writer(cfile.StyleOptions(pointer_alignment=style.Alignment.MIDDLE))
+
+        # memcpy-style function prototype with restrict pointer parameters
+        fn = C.function("my_memcpy", C.type("void", pointer=True))
+        fn.make_param("dst", "void", pointer=True, restrict=True)
+        fn.make_param("src", C.type("void", const=True), pointer=True, restrict=True)
+        fn.make_param("n", "size_t")
+        self.assertEqual(
+            "void* my_memcpy(void* restrict dst, const void* restrict src, size_t n);",
+            left_w.write_str(C.declaration_statement(fn)),
+        )
+        self.assertEqual(
+            "void *my_memcpy(void *restrict dst, const void *restrict src, size_t n);",
+            right_w.write_str(C.declaration_statement(fn)),
+        )
+        self.assertEqual(
+            "void * my_memcpy(void * restrict dst, const void * restrict src, size_t n);",
+            mid_w.write_str(C.declaration_statement(fn)),
+        )
+
+        # Combining const + restrict on pointer variable
+        p_const_restrict = C.variable("p", "int", pointer=True, const=True, restrict=True)
+        self.assertEqual("int* const restrict p;", left_w.write_str(C.declaration_statement(p_const_restrict)))
+        self.assertEqual("int *const restrict p;", right_w.write_str(C.declaration_statement(p_const_restrict)))
+        self.assertEqual("int * const restrict p;", mid_w.write_str(C.declaration_statement(p_const_restrict)))
+
+        # restrict on Type itself (and variable using that Type)
+        restrict_void_ptr = C.type("void", pointer=True, restrict=True)
+        self.assertEqual("void* restrict", left_w.write_str(C.declaration(restrict_void_ptr)))
+        self.assertEqual("void *restrict", right_w.write_str(C.declaration(restrict_void_ptr)))
+        self.assertEqual("void * restrict", mid_w.write_str(C.declaration(restrict_void_ptr)))
+
+        v_from_type = C.variable("buf", restrict_void_ptr)
+        self.assertEqual("void* restrict buf;", left_w.write_str(C.declaration_statement(v_from_type)))
+        self.assertEqual("void *restrict buf;", right_w.write_str(C.declaration_statement(v_from_type)))
+        self.assertEqual("void * restrict buf;", mid_w.write_str(C.declaration_statement(v_from_type)))
+
+        # restrict on Variable whose Type is already a pointer (and typedef pointer)
+        v_ptr_type = C.variable("out", C.type("uint8_t", pointer=True), restrict=True)
+        self.assertEqual("uint8_t* restrict out;", left_w.write_str(C.declaration_statement(v_ptr_type)))
+        self.assertEqual("uint8_t *restrict out;", right_w.write_str(C.declaration_statement(v_ptr_type)))
+        self.assertEqual("uint8_t * restrict out;", mid_w.write_str(C.declaration_statement(v_ptr_type)))
+
+        byte_ptr_td = C.typedef("byte_ptr_t", "uint8_t", pointer=True)
+        v_td_restrict = C.variable("ptr", byte_ptr_td, restrict=True)
+        self.assertEqual("byte_ptr_t restrict ptr;", right_w.write_str(C.declaration_statement(v_td_restrict)))
+
+        # typedef, struct member, and multi-declaration with restrict
+        self.assertEqual(
+            "typedef uint8_t *restrict rbuf_t;",
+            right_w.write_str(C.typedef_statement("rbuf_t", "uint8_t", pointer=True, restrict=True)),
+        )
+        s = C.struct("span")
+        s.make_member("data", "uint8_t", pointer=True, restrict=True)
+        self.assertIn("uint8_t *restrict data;", right_w.write_str(C.declaration_statement(s)))
+
+        a = C.variable("a", "int", pointer=True, restrict=True)
+        b = C.variable("b", "int", pointer=True, restrict=True)
+        self.assertEqual(
+            "int *restrict a, *restrict b;",
+            right_w.write_str(C.multi_declaration_statement(a, b)),
+        )
+
+        # Nested pointer Type with restrict
+        nested_r = C.type(C.type("int", pointer=True, restrict=True), pointer=True)
+        self.assertEqual("int* restrict*", left_w.write_str(C.declaration(nested_r)))
+        self.assertEqual("int *restrict *", right_w.write_str(C.declaration(nested_r)))
+
+        # restrict on non-pointer types must raise ValueError
+        with self.assertRaises(ValueError):
+            C.variable("bad", "int", restrict=True)
+        with self.assertRaises(ValueError):
+            C.type("int", restrict=True)
+        with self.assertRaises(ValueError):
+            C.struct_member("bad", "int", restrict=True)
+        with self.assertRaises(ValueError):
+            C.typedef("bad_t", "int", restrict=True)
+
+    def test_atomic_qualifier_west_east_and_pointers(self) -> None:
+        C = cfile.CFactory()
+        west_w = cfile.Writer(cfile.StyleOptions(pointer_alignment=style.Alignment.RIGHT))
+        east_w = cfile.Writer(
+            cfile.StyleOptions(
+                pointer_alignment=style.Alignment.RIGHT,
+                type_qualifier_order=["type", "const", "volatile"],
+            )
+        )
+        custom_east_w = cfile.Writer(
+            cfile.StyleOptions(
+                pointer_alignment=style.Alignment.RIGHT,
+                type_qualifier_order=["type", "_Atomic", "const", "volatile"],
+            )
+        )
+
+        cnt = C.variable("counter", "uint32_t", atomic=True)
+        self.assertEqual("_Atomic uint32_t counter;", west_w.write_str(C.declaration_statement(cnt)))
+        self.assertEqual("uint32_t _Atomic counter;", east_w.write_str(C.declaration_statement(cnt)))
+
+        const_atomic = C.variable("flag", "bool", const=True, atomic=True)
+        self.assertEqual("const _Atomic bool flag;", west_w.write_str(C.declaration_statement(const_atomic)))
+        self.assertEqual("bool const _Atomic flag;", east_w.write_str(C.declaration_statement(const_atomic)))
+        self.assertEqual("bool _Atomic const flag;", custom_east_w.write_str(C.declaration_statement(const_atomic)))
+
+        # Atomic pointer vs pointer to atomic value
+        atomic_ptr = C.variable("head", "node_t", pointer=True, atomic=True)
+        ptr_to_atomic = C.variable("ref", C.type("uint32_t", atomic=True), pointer=True)
+        self.assertEqual("node_t *_Atomic head;", west_w.write_str(C.declaration_statement(atomic_ptr)))
+        self.assertEqual("_Atomic uint32_t *ref;", west_w.write_str(C.declaration_statement(ptr_to_atomic)))
+
+        # Typedef and struct member with atomic
+        self.assertEqual(
+            "typedef _Atomic uint32_t atomic_u32_t;",
+            west_w.write_str(C.typedef_statement("atomic_u32_t", "uint32_t", atomic=True)),
+        )
+        s = C.struct("state")
+        s.make_member("seq", "uint32_t", atomic=True)
+        self.assertIn("_Atomic uint32_t seq;", west_w.write_str(C.declaration_statement(s)))
+
+        # MultiDeclaration rejects mismatched atomic base qualifier
+        a1 = C.variable("a", "int", atomic=True)
+        a2 = C.variable("b", "int")
+        with self.assertRaises(ValueError):
+            C.multi_declaration(a1, a2)
+
+
 if __name__ == '__main__':
     unittest.main()

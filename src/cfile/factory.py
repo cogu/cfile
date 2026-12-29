@@ -504,7 +504,10 @@ class CFactory:  # pylint: disable=too-many-public-methods
              const: bool = False,
              pointer: bool | int = False,
              volatile: bool = False,
-             array: core.ArraySpec = None) -> core.Type:
+             array: core.ArraySpec = None,
+             *,
+             restrict: bool = False,
+             atomic: bool = False) -> core.Type:
         """
         Creates a C data type reference.
 
@@ -516,11 +519,13 @@ class CFactory:  # pylint: disable=too-many-public-methods
             pointer: When ``True`` or an integer ``>= 1``, makes the type a pointer (``*`` or ``**``).
             volatile: When ``True``, qualifies the type with ``volatile``.
             array: Optional array dimension specification.
+            restrict: When ``True``, adds the C99 ``restrict`` qualifier (pointer types only).
+            atomic: When ``True``, qualifies the type with C11 ``_Atomic``.
 
         Returns:
             A new :class:`~cfile.core.Type` instance.
         """
-        return core.Type(type_ref, const, pointer, volatile, array)
+        return core.Type(type_ref, const, pointer, volatile, array, restrict=restrict, atomic=atomic)
 
     def struct_member(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                       name: str,
@@ -530,7 +535,10 @@ class CFactory:  # pylint: disable=too-many-public-methods
                       array: core.ArraySpec = None,
                       volatile: bool = False,
                       bit_width: int | None = None,
-                      comment: core.CommentInput = None) -> core.StructMember:
+                      comment: core.CommentInput = None,
+                      *,
+                      restrict: bool = False,
+                      atomic: bool = False) -> core.StructMember:
         """
         Creates a struct member field.
 
@@ -546,11 +554,24 @@ class CFactory:  # pylint: disable=too-many-public-methods
                 or qualifies the value type (``volatile T``) when ``not pointer``.
             bit_width: Optional bit-field width (emits ``name : <bit_width>``).
             comment: Optional trailing comment (``str`` for ``// ...`` or :class:`~cfile.core.Comment`).
+            restrict: When ``True``, adds the C99 ``restrict`` qualifier (pointer types only).
+            atomic: When ``True``, adds the C11 ``_Atomic`` qualifier.
 
         Returns:
             A new :class:`~cfile.core.StructMember` instance.
         """
-        return core.StructMember(name, data_type, const, pointer, array, volatile, bit_width, comment=comment)
+        return core.StructMember(
+            name,
+            data_type,
+            const,
+            pointer,
+            array,
+            volatile,
+            bit_width,
+            comment=comment,
+            restrict=restrict,
+            atomic=atomic,
+        )
 
     def struct(
         self,
@@ -584,7 +605,10 @@ class CFactory:  # pylint: disable=too-many-public-methods
                      array: core.ArraySpec = None,
                      volatile: bool = False,
                      bit_width: int | None = None,
-                     comment: core.CommentInput = None) -> core.UnionMember:
+                     comment: core.CommentInput = None,
+                     *,
+                     restrict: bool = False,
+                     atomic: bool = False) -> core.UnionMember:
         """
         Creates a union member field.
 
@@ -600,11 +624,24 @@ class CFactory:  # pylint: disable=too-many-public-methods
                 or qualifies the value type (``volatile T``) when ``not pointer``.
             bit_width: Optional bit-field width (emits ``name : <bit_width>``).
             comment: Optional trailing comment (``str`` for ``// ...`` or :class:`~cfile.core.Comment`).
+            restrict: When ``True``, adds the C99 ``restrict`` qualifier (pointer types only).
+            atomic: When ``True``, adds the C11 ``_Atomic`` qualifier.
 
         Returns:
             A new :class:`~cfile.core.UnionMember` instance.
         """
-        return core.UnionMember(name, data_type, const, pointer, array, volatile, bit_width, comment=comment)
+        return core.UnionMember(
+            name,
+            data_type,
+            const,
+            pointer,
+            array,
+            volatile,
+            bit_width,
+            comment=comment,
+            restrict=restrict,
+            atomic=atomic,
+        )
 
     def union(
         self,
@@ -686,7 +723,10 @@ class CFactory:  # pylint: disable=too-many-public-methods
                  extern: bool = False,
                  static: bool = False,
                  array: core.ArraySpec = None,
-                 volatile: bool = False) -> core.Variable:
+                 volatile: bool = False,
+                 *,
+                 restrict: bool = False,
+                 atomic: bool = False) -> core.Variable:
         """
         Creates a C variable entity.
 
@@ -709,11 +749,24 @@ class CFactory:  # pylint: disable=too-many-public-methods
             array: Optional array dimension specification (``int``, ``str``, or list/tuple of dimensions).
             volatile: When ``True``, qualifies the pointer (``* volatile``) if ``pointer`` is set,
                 or qualifies the value type (``volatile T``) when ``not pointer``.
+            restrict: When ``True``, adds the C99 ``restrict`` qualifier (pointer types only).
+            atomic: When ``True``, adds the C11 ``_Atomic`` qualifier.
 
         Returns:
             A new :class:`~cfile.core.Variable` instance.
         """
-        return core.Variable(name, data_type, const, pointer, extern, static, array, volatile)
+        return core.Variable(
+            name,
+            data_type,
+            const,
+            pointer,
+            extern,
+            static,
+            array,
+            volatile,
+            restrict=restrict,
+            atomic=atomic,
+        )
 
     def typedef(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 name: str,
@@ -721,7 +774,10 @@ class CFactory:  # pylint: disable=too-many-public-methods
                 const: bool = False,
                 pointer: bool | int = False,
                 volatile: bool = False,
-                array: core.ArraySpec = None) -> core.TypeDef:
+                array: core.ArraySpec = None,
+                *,
+                restrict: bool = False,
+                atomic: bool = False) -> core.TypeDef:
         """
         Creates a ``typedef`` type alias entity.
 
@@ -738,11 +794,22 @@ class CFactory:  # pylint: disable=too-many-public-methods
             volatile: When ``True``, adds the ``volatile`` qualifier (on the pointer if ``pointer``
                 is set, or on the base type otherwise).
             array: Optional array dimension specification.
+            restrict: When ``True``, adds the C99 ``restrict`` qualifier (pointer types only).
+            atomic: When ``True``, adds the C11 ``_Atomic`` qualifier.
 
         Returns:
             A new :class:`~cfile.core.TypeDef` instance.
         """
-        return core.TypeDef(name, base_type, const, pointer, volatile, array)
+        return core.TypeDef(
+            name,
+            base_type,
+            const,
+            pointer,
+            volatile,
+            array,
+            restrict=restrict,
+            atomic=atomic,
+        )
 
     def typedef_statement(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                           name: str,
@@ -750,7 +817,10 @@ class CFactory:  # pylint: disable=too-many-public-methods
                           const: bool = False,
                           pointer: bool | int = False,
                           volatile: bool = False,
-                          array: core.ArraySpec = None) -> core.Statement:
+                          array: core.ArraySpec = None,
+                          *,
+                          restrict: bool = False,
+                          atomic: bool = False) -> core.Statement:
         """
         Creates a semicolon-terminated ``typedef`` declaration statement (shorthand for
         ``C.statement(C.declaration(C.typedef(...)))``).
@@ -769,12 +839,27 @@ class CFactory:  # pylint: disable=too-many-public-methods
             pointer: When ``True`` or an integer ``>= 1``, makes the typedef a pointer.
             volatile: When ``True``, adds the ``volatile`` qualifier.
             array: Optional array dimension specification.
+            restrict: When ``True``, adds the C99 ``restrict`` qualifier (pointer types only).
+            atomic: When ``True``, adds the C11 ``_Atomic`` qualifier.
 
         Returns:
             A new :class:`~cfile.core.Statement` wrapping a :class:`~cfile.core.Declaration`
             of a :class:`~cfile.core.TypeDef`.
         """
-        return core.Statement(core.Declaration(core.TypeDef(name, base_type, const, pointer, volatile, array)))
+        return core.Statement(
+            core.Declaration(
+                core.TypeDef(
+                    name,
+                    base_type,
+                    const,
+                    pointer,
+                    volatile,
+                    array,
+                    restrict=restrict,
+                    atomic=atomic,
+                )
+            )
+        )
 
     def statement(self, expression: Any) -> core.Statement:
         """

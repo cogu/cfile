@@ -469,6 +469,20 @@ def _validate_bit_width(bit_width: int | None, pointer: int, array: ArraySpec) -
     return bit_width
 
 
+def _is_pointer_data_type(data_type: "DataType | Declaration | str | None") -> bool:
+    if isinstance(data_type, Type):
+        return data_type.pointer > 0 or _is_pointer_data_type(data_type.base_type)
+    if isinstance(data_type, TypeDef):
+        return data_type.pointer > 0 or _is_pointer_data_type(data_type.base_type)
+    return False
+
+
+def _validate_restrict(restrict: bool, pointer: int, data_type: "DataType | Declaration | str | None") -> bool:
+    if restrict and not (pointer > 0 or _is_pointer_data_type(data_type)):
+        raise ValueError("restrict qualifier is only valid on pointer types")
+    return restrict
+
+
 class DataType(Element):
     """
     Base class for all data types
@@ -481,12 +495,15 @@ class Type(DataType):
     """
     Data type
     """
-    def __init__(self,
+    def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                  base_type: str | DataType,
                  const: bool = False,
                  pointer: bool | int = False,
                  volatile: bool = False,
-                 array: ArraySpec = None) -> None:  # Only used for typedefs to other array types
+                 array: ArraySpec = None,  # Only used for typedefs to other array types
+                 *,
+                 restrict: bool = False,
+                 atomic: bool = False) -> None:
         super().__init__(None)
         if isinstance(base_type, FunctionPointer):
             raise TypeError("Type cannot wrap FunctionPointer; pass FunctionPointer directly")
@@ -496,6 +513,8 @@ class Type(DataType):
         self.const = const
         self.volatile = volatile
         self.pointer: int = _normalize_pointer(pointer)
+        self.restrict: bool = _validate_restrict(restrict, self.pointer, base_type)
+        self.atomic = atomic
         self.array: ArraySpec = _validate_array_spec(array)
 
     def qualifier(self, name: str) -> bool:
@@ -506,6 +525,10 @@ class Type(DataType):
             return self.const
         if name == "volatile":
             return self.volatile
+        if name in ("_Atomic", "atomic"):
+            return self.atomic
+        if name == "restrict":
+            return self.restrict
         else:
             raise KeyError(name)
 
@@ -572,11 +595,23 @@ class FunctionPointer(DataType):
                    const: bool = False,
                    pointer: bool | int = False,
                    array: ArraySpec = None,
-                   volatile: bool = False) -> "FunctionPointer":
+                   volatile: bool = False,
+                   *,
+                   restrict: bool = False,
+                   atomic: bool = False) -> "FunctionPointer":
         """
         Creates a new :class:`Variable` from arguments and appends it as a parameter.
         """
-        param = Variable(name, data_type, const=const, pointer=pointer, array=array, volatile=volatile)
+        param = Variable(
+            name,
+            data_type,
+            const=const,
+            pointer=pointer,
+            array=array,
+            volatile=volatile,
+            restrict=restrict,
+            atomic=atomic,
+        )
         return self.append(param)
 
     def __str__(self) -> str:
@@ -609,6 +644,8 @@ class StructMember(Element):  # pylint: disable=too-many-instance-attributes
             or qualifies the value type (``volatile T``) when ``not pointer``.
         bit_width: Optional bit-field width (emits ``name : <bit_width>``).
         comment: Optional trailing comment (``str`` for ``// ...`` or :class:`Comment`).
+        restrict: When ``True``, adds the C99 ``restrict`` qualifier (pointer types only).
+        atomic: When ``True``, adds the C11 ``_Atomic`` qualifier.
     """
     def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                  name: str,
@@ -618,10 +655,14 @@ class StructMember(Element):  # pylint: disable=too-many-instance-attributes
                  array: ArraySpec = None,
                  volatile: bool = False,
                  bit_width: int | None = None,
-                 comment: CommentInput = None) -> None:
+                 comment: CommentInput = None,
+                 *,
+                 restrict: bool = False,
+                 atomic: bool = False) -> None:
         self.name = name
         self.const = const
         self.volatile = volatile
+        self.atomic = atomic
         self.pointer: int = _normalize_pointer(pointer)
         self.array: ArraySpec = _validate_array_spec(array)
         self.bit_width: int | None = _validate_bit_width(bit_width, self.pointer, self.array)
@@ -637,6 +678,7 @@ class StructMember(Element):  # pylint: disable=too-many-instance-attributes
             self.data_type = data_type
         else:
             raise TypeError(str(type(data_type)))
+        self.restrict: bool = _validate_restrict(restrict, self.pointer, self.data_type)
 
     def __str__(self) -> str:
         return self.name
@@ -687,7 +729,10 @@ class Struct(DataType):
                     array: ArraySpec = None,
                     volatile: bool = False,
                     bit_width: int | None = None,
-                    comment: CommentInput = None) -> StructMember:
+                    comment: CommentInput = None,
+                    *,
+                    restrict: bool = False,
+                    atomic: bool = False) -> StructMember:
         """
         Creates a new :class:`StructMember` and appends it to this struct.
 
@@ -701,11 +746,24 @@ class Struct(DataType):
             volatile: When ``True``, qualifies the pointer if ``pointer`` is set, or the value type otherwise.
             bit_width: Optional bit-field width (emits ``name : <bit_width>``).
             comment: Optional trailing comment (``str`` for ``// ...`` or :class:`Comment`).
+            restrict: When ``True``, adds the C99 ``restrict`` qualifier (pointer types only).
+            atomic: When ``True``, adds the C11 ``_Atomic`` qualifier.
 
         Returns:
             The newly created :class:`StructMember`.
         """
-        member = StructMember(name, data_type, const, pointer, array, volatile, bit_width, comment=comment)
+        member = StructMember(
+            name,
+            data_type,
+            const,
+            pointer,
+            array,
+            volatile,
+            bit_width,
+            comment=comment,
+            restrict=restrict,
+            atomic=atomic,
+        )
         self.members.append(member)
         return member
 
@@ -775,7 +833,10 @@ class Union(DataType):
                     array: ArraySpec = None,
                     volatile: bool = False,
                     bit_width: int | None = None,
-                    comment: CommentInput = None) -> UnionMember:
+                    comment: CommentInput = None,
+                    *,
+                    restrict: bool = False,
+                    atomic: bool = False) -> UnionMember:
         """
         Creates a new :class:`UnionMember` and appends it to this union.
 
@@ -789,11 +850,24 @@ class Union(DataType):
             volatile: When ``True``, qualifies the pointer if ``pointer`` is set, or the value type otherwise.
             bit_width: Optional bit-field width (emits ``name : <bit_width>``).
             comment: Optional trailing comment (``str`` for ``// ...`` or :class:`Comment`).
+            restrict: When ``True``, adds the C99 ``restrict`` qualifier (pointer types only).
+            atomic: When ``True``, adds the C11 ``_Atomic`` qualifier.
 
         Returns:
             The newly created :class:`UnionMember`.
         """
-        member = UnionMember(name, data_type, const, pointer, array, volatile, bit_width, comment=comment)
+        member = UnionMember(
+            name,
+            data_type,
+            const,
+            pointer,
+            array,
+            volatile,
+            bit_width,
+            comment=comment,
+            restrict=restrict,
+            atomic=atomic,
+        )
         self.members.append(member)
         return member
 
@@ -946,16 +1020,20 @@ class TypeDef(DataType):
     """
     Type definition (typedef)
     """
-    def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-instance-attributes
                  name: str,
                  base_type: str | DataType | Declaration,
                  const: bool = False,
                  pointer: bool | int = False,
                  volatile: bool = False,
-                 array: ArraySpec = None) -> None:
+                 array: ArraySpec = None,
+                 *,
+                 restrict: bool = False,
+                 atomic: bool = False) -> None:
         super().__init__(name)
         self.const = const
         self.volatile = volatile
+        self.atomic = atomic
         self.pointer: int = _normalize_pointer(pointer)
         self.array: ArraySpec = _validate_array_spec(array)
         self.base_type: DataType | Declaration
@@ -972,6 +1050,7 @@ class TypeDef(DataType):
             err_msg = 'base_type: Invalid type, expected "str" | "DataType" | "Declaration",'
             err_msg += f' got {str(type(base_type))}'
             raise TypeError(err_msg)
+        self.restrict: bool = _validate_restrict(restrict, self.pointer, self.base_type)
 
     def qualifier(self, name: str) -> bool:
         """
@@ -981,6 +1060,10 @@ class TypeDef(DataType):
             return self.const
         if name == "volatile":
             return self.volatile
+        if name in ("_Atomic", "atomic"):
+            return self.atomic
+        if name == "restrict":
+            return self.restrict
         else:
             raise KeyError(name)
 
@@ -1000,10 +1083,14 @@ class Variable(Element):
                  extern: bool = False,
                  static: bool = False,
                  array: ArraySpec = None,
-                 volatile: bool = False) -> None:
+                 volatile: bool = False,
+                 *,
+                 restrict: bool = False,
+                 atomic: bool = False) -> None:
         self.name = name
         self.const = const
         self.volatile = volatile
+        self.atomic = atomic
         self.pointer: int = _normalize_pointer(pointer)
         self.extern = extern
         self.static = static
@@ -1019,6 +1106,7 @@ class Variable(Element):
             self.data_type = data_type
         else:
             raise TypeError(str(type(data_type)))
+        self.restrict: bool = _validate_restrict(restrict, self.pointer, self.data_type)
 
     def qualifier(self, name: str) -> bool:
         """
@@ -1028,6 +1116,10 @@ class Variable(Element):
             return self.const
         if name == "volatile":
             return self.volatile
+        if name in ("_Atomic", "atomic"):
+            return self.atomic
+        if name == "restrict":
+            return self.restrict
         if name == "static":
             return self.static
         if name == "extern":
@@ -1091,11 +1183,23 @@ class Function(Element):
                    const: bool = False,
                    pointer: bool | int = False,
                    array: ArraySpec = None,
-                   volatile: bool = False) -> "Function":
+                   volatile: bool = False,
+                   *,
+                   restrict: bool = False,
+                   atomic: bool = False) -> "Function":
         """
         Creates new Variable from arguments and adds as parameter
         """
-        param = Variable(name, data_type, const=const, pointer=pointer, array=array, volatile=volatile)
+        param = Variable(
+            name,
+            data_type,
+            const=const,
+            pointer=pointer,
+            array=array,
+            volatile=volatile,
+            restrict=restrict,
+            atomic=atomic,
+        )
         return self.append(param)
 
     def __str__(self) -> str:
@@ -1141,6 +1245,8 @@ def _are_data_types_compatible(first: DataType | Declaration, second: DataType |
         same_qualifiers = (
             first.const == second.const
             and first.volatile == second.volatile
+            and first.atomic == second.atomic
+            and first.restrict == second.restrict
             and first.pointer == second.pointer
             and first.array == second.array
         )
@@ -1186,17 +1292,21 @@ class MultiDeclaration(Element):
             raise ValueError(
                 "Pointer flag on MultiDeclaration variables must be set on Variable(pointer=True), not Type"
             )
-        first_base_const = first_var.const and not first_var.pointer
-        first_base_volatile = first_var.volatile and not first_var.pointer
+
+        def _var_decl_spec(var: Variable) -> tuple[bool, bool, bool, bool, bool]:
+            return (
+                var.static,
+                var.extern,
+                var.const and not var.pointer,
+                var.volatile and not var.pointer,
+                var.atomic and not var.pointer,
+            )
+
+        first_spec = _var_decl_spec(first_var)
         for decl in self.declarations[1:]:
             var = decl.element
             assert isinstance(var, Variable)
-            var_base_const = var.const and not var.pointer
-            var_base_volatile = var.volatile and not var.pointer
-            if (var.static != first_var.static
-                    or var.extern != first_var.extern
-                    or var_base_const != first_base_const
-                    or var_base_volatile != first_base_volatile
+            if (_var_decl_spec(var) != first_spec
                     or not _are_data_types_compatible(first_var.data_type, var.data_type)):
                 raise ValueError(
                     "All variables in MultiDeclaration must share the same base data type and storage class"

@@ -18,6 +18,20 @@ class _InitLine:
     comment: core.Comment | None = None
 
 
+@dataclass(frozen=True)
+class _Qualifiers:
+    """Internal bundle of C type qualifiers for declarator formatting."""
+
+    const: bool = False
+    volatile: bool = False
+    atomic: bool = False
+    restrict: bool = False
+
+    def any(self) -> bool:
+        """Returns True if any qualifier is set."""
+        return self.const or self.volatile or self.atomic or self.restrict
+
+
 class Formatter:
     """
     Low-level text buffer and indentation manager used by :class:`Writer`.
@@ -548,7 +562,9 @@ class Writer(Formatter):
         result = ""
         if elem.pointer:
             stars = "*" * elem.pointer
-            quals = self._format_qualifiers(elem.const, elem.volatile)
+            quals = self._format_qualifiers(
+                _Qualifiers(elem.const, elem.volatile, elem.atomic, elem.restrict)
+            )
             if quals:
                 if self.style.space_around_pointer_qualifiers == c_style.SpaceLocation.DEFAULT:
                     if self.style.pointer_alignment == c_style.Alignment.RIGHT:
@@ -717,30 +733,39 @@ class Writer(Formatter):
         """
         self._write(self._format_type(elem))
 
-    def _split_qualifiers(self, const: bool, volatile: bool) -> tuple[str, str]:
+    def _split_qualifiers(self, quals: _Qualifiers) -> tuple[str, str]:
         pre_parts: list[str] = []
         post_parts: list[str] = []
         seen_type = False
-        handled = {"const": False, "volatile": False}
+        handled = {"const": False, "volatile": False, "_Atomic": False}
         for qualifier in self.style.type_qualifier_order:
             if qualifier == "type":
                 seen_type = True
             elif qualifier == "const":
                 handled["const"] = True
-                if const:
+                if quals.const:
                     (post_parts if seen_type else pre_parts).append("const")
             elif qualifier == "volatile":
                 handled["volatile"] = True
-                if volatile:
+                if quals.volatile:
                     (post_parts if seen_type else pre_parts).append("volatile")
-        if const and not handled["const"]:
+            elif qualifier == "_Atomic":
+                handled["_Atomic"] = True
+                if quals.atomic:
+                    (post_parts if seen_type else pre_parts).append("_Atomic")
+        if quals.const and not handled["const"]:
             raise RuntimeError("Used qualifier 'const' not part of selected qualifier_order list")
-        if volatile and not handled["volatile"]:
+        if quals.volatile and not handled["volatile"]:
             raise RuntimeError("Used qualifier 'volatile' not part of selected qualifier_order list")
+        if quals.atomic and not handled["_Atomic"]:
+            is_east = len(self.style.type_qualifier_order) > 0 and self.style.type_qualifier_order[0] == "type"
+            (post_parts if is_east else pre_parts).append("_Atomic")
+        if quals.restrict:
+            post_parts.append("restrict")
         return " ".join(pre_parts), " ".join(post_parts)
 
-    def _format_qualifiers(self, const: bool, volatile: bool) -> str:
-        pre, post = self._split_qualifiers(const, volatile)
+    def _format_qualifiers(self, quals: _Qualifiers) -> str:
+        pre, post = self._split_qualifiers(quals)
         return " ".join(part for part in (pre, post) if part)
 
     def _format_array_suffix(self, array: core.ArraySpec) -> str:
@@ -768,28 +793,31 @@ class Writer(Formatter):
         else:
             raise NotImplementedError(str(type(data_type)))
 
+    @staticmethod
+    def _ends_with_pointer(base_type: core.DataType | core.Declaration) -> bool:
+        return isinstance(base_type, core.Type) and base_type.pointer > 0 and not base_type.restrict
+
     def _format_pointer_and_name(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                                  base_type: core.DataType | core.Declaration,
                                  name: str,
-                                 const: bool,
-                                 volatile: bool,
+                                 quals: _Qualifiers,
                                  pointer: int,
                                  array: core.ArraySpec,
                                  bit_width: int | None = None) -> str:
         result = ""
-        base_ends_with_ptr = isinstance(base_type, core.Type) and base_type.pointer > 0
+        base_ends_with_ptr = self._ends_with_pointer(base_type)
         if pointer:
             stars = "*" * pointer
-            quals = self._format_qualifiers(const, volatile)
-            if quals:
+            quals_str = self._format_qualifiers(quals)
+            if quals_str:
                 if self.style.space_around_pointer_qualifiers != c_style.SpaceLocation.DEFAULT:
                     raise NotImplementedError("Only default space location supported for pointer qualifiers")
                 if self.style.pointer_alignment == c_style.Alignment.LEFT:
-                    result += f"{stars} {quals} "
+                    result += f"{stars} {quals_str} "
                 elif self.style.pointer_alignment == c_style.Alignment.RIGHT:
-                    result += f"{stars}{quals} " if base_ends_with_ptr else f" {stars}{quals} "
+                    result += f"{stars}{quals_str} " if base_ends_with_ptr else f" {stars}{quals_str} "
                 elif self.style.pointer_alignment == c_style.Alignment.MIDDLE:
-                    result += f"{stars} {quals} " if base_ends_with_ptr else f" {stars} {quals} "
+                    result += f"{stars} {quals_str} " if base_ends_with_ptr else f" {stars} {quals_str} "
                 else:
                     raise ValueError(self.style.pointer_alignment)
             else:
@@ -812,8 +840,7 @@ class Writer(Formatter):
     def _write_declarator(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                           base_type: core.DataType | core.Declaration,
                           name: str,
-                          const: bool,
-                          volatile: bool,
+                          quals: _Qualifiers,
                           pointer: int,
                           array: core.ArraySpec,
                           bit_width: int | None = None) -> None:
@@ -821,8 +848,7 @@ class Writer(Formatter):
             self._write_function_pointer_declaration(
                 base_type,
                 name=name,
-                extra_const=const,
-                extra_volatile=volatile,
+                extra_quals=quals,
                 extra_pointer=pointer,
                 extra_array=array,
             )
@@ -831,43 +857,56 @@ class Writer(Formatter):
             effective_type = (
                 core.Type(
                     base_type.base_type,
-                    const=base_type.const or const,
-                    volatile=base_type.volatile or volatile,
+                    const=base_type.const or quals.const,
+                    volatile=base_type.volatile or quals.volatile,
                     array=base_type.array,
+                    restrict=base_type.restrict or quals.restrict,
+                    atomic=base_type.atomic or quals.atomic,
                 )
-                if (const or volatile)
+                if quals.any()
                 else base_type
             )
             self._write_type_declaration(effective_type)
-            self._write(self._format_pointer_and_name(effective_type, name, False, False, 0, array, bit_width))
+            self._write(self._format_pointer_and_name(effective_type, name, _Qualifiers(), 0, array, bit_width))
             return
         post_quals = ""
         if not pointer:
-            extra_const = const and not (isinstance(base_type, core.Type) and base_type.const)
-            extra_volatile = volatile and not (isinstance(base_type, core.Type) and base_type.volatile)
-            pre_quals, post_quals = self._split_qualifiers(extra_const, extra_volatile)
+            extra_quals = _Qualifiers(
+                const=quals.const and not (isinstance(base_type, core.Type) and base_type.const),
+                volatile=quals.volatile and not (isinstance(base_type, core.Type) and base_type.volatile),
+                atomic=quals.atomic and not (isinstance(base_type, core.Type) and base_type.atomic),
+                restrict=quals.restrict and not (isinstance(base_type, core.Type) and base_type.restrict),
+            )
+            pre_quals, post_quals = self._split_qualifiers(extra_quals)
             if pre_quals:
                 self._write(f"{pre_quals} ")
         self._write_data_type_ref(base_type)
         if post_quals:
             base_ptr_right = (
-                isinstance(base_type, core.Type)
-                and base_type.pointer > 0
+                self._ends_with_pointer(base_type)
                 and self.style.pointer_alignment == c_style.Alignment.RIGHT
             )
             self._write(f"{post_quals} " if base_ptr_right else f" {post_quals}")
-        self._write(self._format_pointer_and_name(base_type, name, const, volatile, pointer, array, bit_width))
+        self._write(self._format_pointer_and_name(base_type, name, quals, pointer, array, bit_width))
 
     def _format_nested_pointer_type(self, elem: core.Type, inner_type: core.Type) -> str:
         inner = self._format_type(inner_type)
-        quals = self._format_qualifiers(elem.const, elem.volatile)
+        inner_ends_with_ptr = not inner_type.restrict
+        quals = self._format_qualifiers(
+            _Qualifiers(const=elem.const, volatile=elem.volatile, atomic=elem.atomic, restrict=elem.restrict)
+        )
         stars = "*" * elem.pointer
         if not quals:
-            return f"{inner}{stars}"
+            if not stars:
+                return inner
+            if self.style.pointer_alignment == c_style.Alignment.LEFT:
+                return f"{inner}{stars}"
+            return f"{inner}{stars}" if inner_ends_with_ptr else f"{inner} {stars}"
         if self.style.pointer_alignment == c_style.Alignment.LEFT:
             return f"{inner} {quals}{stars}"
         if self.style.pointer_alignment == c_style.Alignment.RIGHT:
-            return f"{inner}{quals} {stars}" if stars else f"{inner}{quals}"
+            prefix = f"{inner}{quals}" if inner_ends_with_ptr else f"{inner} {quals}"
+            return f"{prefix} {stars}" if stars else prefix
         if self.style.pointer_alignment == c_style.Alignment.MIDDLE:
             return f"{inner} {quals} {stars}" if stars else f"{inner} {quals}"
         raise ValueError(self.style.pointer_alignment)
@@ -901,22 +940,23 @@ class Writer(Formatter):
         if isinstance(elem.base_type, core.Type) and elem.base_type.pointer > 0:
             return self._format_nested_pointer_type(elem, elem.base_type)
 
-        parts: list[str] = []
-        handled = {"const": False, "volatile": False, "type": False}
-        for qualifier in self.style.type_qualifier_order:
-            assert qualifier in handled
-            handled[qualifier] = True
-            if qualifier == "type":
-                parts.append(self._format_base_type_name(elem.base_type))
-            elif elem.qualifier(qualifier):
-                parts.append(qualifier)
-        for key, value in handled.items():
-            if value is False and elem.qualifier(key):
-                raise RuntimeError(f"Used qualifier '{key}' not part of selected qualifier_order list")
-        result = " ".join(parts)
+        pre_quals, post_quals = self._split_qualifiers(
+            _Qualifiers(const=elem.const, volatile=elem.volatile, atomic=elem.atomic)
+        )
+        base_name = self._format_base_type_name(elem.base_type)
+        result = " ".join(part for part in (pre_quals, base_name, post_quals) if part)
         if elem.pointer:
             stars = "*" * elem.pointer
-            if self.style.pointer_alignment == c_style.Alignment.LEFT:
+            if elem.restrict:
+                if self.style.pointer_alignment == c_style.Alignment.LEFT:
+                    result += f"{stars} restrict"
+                elif self.style.pointer_alignment == c_style.Alignment.RIGHT:
+                    result += f" {stars}restrict"
+                elif self.style.pointer_alignment == c_style.Alignment.MIDDLE:
+                    result += f" {stars} restrict"
+                else:
+                    raise ValueError(self.style.pointer_alignment)
+            elif self.style.pointer_alignment == c_style.Alignment.LEFT:
                 result += stars
             elif self.style.pointer_alignment in (c_style.Alignment.RIGHT, c_style.Alignment.MIDDLE):
                 result += f" {stars}"
@@ -939,8 +979,7 @@ class Writer(Formatter):
         self._write_declarator(
             elem.data_type,
             elem.name,
-            elem.const,
-            elem.volatile,
+            _Qualifiers(elem.const, elem.volatile, elem.atomic, elem.restrict),
             elem.pointer,
             elem.array,
         )
@@ -962,8 +1001,7 @@ class Writer(Formatter):
         self._write_declarator(
             elem.base_type,
             elem.name,
-            elem.const,
-            elem.volatile,
+            _Qualifiers(elem.const, elem.volatile, elem.atomic, elem.restrict),
             elem.pointer,
             elem.array,
         )
@@ -979,8 +1017,7 @@ class Writer(Formatter):
     def _write_function_pointer_declaration(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                                             elem: core.FunctionPointer,
                                             name: str | None = None,
-                                            extra_const: bool = False,
-                                            extra_volatile: bool = False,
+                                            extra_quals: _Qualifiers = _Qualifiers(),
                                             extra_pointer: int = 0,
                                             extra_array: core.ArraySpec = None) -> None:
         """
@@ -990,11 +1027,18 @@ class Writer(Formatter):
         if not decl_name:
             raise ValueError("FunctionPointer declaration requires a name")
         self._write_data_type_ref(elem.return_type)
-        ret_ends_with_ptr = isinstance(elem.return_type, core.Type) and elem.return_type.pointer > 0
+        ret_ends_with_ptr = self._ends_with_pointer(elem.return_type)
         if not (ret_ends_with_ptr and self.style.pointer_alignment == c_style.Alignment.RIGHT):
             self._write(" ")
         stars = "*" * (1 + extra_pointer)
-        quals = self._format_qualifiers(elem.const or extra_const, elem.volatile or extra_volatile)
+        quals = self._format_qualifiers(
+            _Qualifiers(
+                const=elem.const or extra_quals.const,
+                volatile=elem.volatile or extra_quals.volatile,
+                atomic=extra_quals.atomic,
+                restrict=extra_quals.restrict,
+            )
+        )
         arr_str = self._format_array_suffix(extra_array if extra_array is not None else elem.array)
         if quals:
             if self.style.pointer_alignment == c_style.Alignment.RIGHT:
@@ -1043,7 +1087,7 @@ class Writer(Formatter):
         if elem.inline:
             self._write("inline ")
         self._write_data_type_ref(elem.return_type)
-        ret_ends_with_ptr = isinstance(elem.return_type, core.Type) and elem.return_type.pointer > 0
+        ret_ends_with_ptr = self._ends_with_pointer(elem.return_type)
         if ret_ends_with_ptr and self.style.pointer_alignment == c_style.Alignment.RIGHT:
             self._write(f"{elem.name}(")
         else:
@@ -1455,8 +1499,7 @@ class Writer(Formatter):
         self._write_declarator(
             elem.data_type,
             elem.name,
-            elem.const,
-            elem.volatile,
+            _Qualifiers(elem.const, elem.volatile, elem.atomic, elem.restrict),
             elem.pointer,
             elem.array,
             elem.bit_width,
