@@ -80,3 +80,25 @@ Output:
 
 .. literalinclude:: ../../examples/expected/function_pointers.c
    :language: c
+
+Qualifiers, Storage Classes & Static Assertions
+-----------------------------------------------
+
+In addition to ``const``, ``volatile``, ``static``, and ``extern``, **cfile** supports:
+
+* ``restrict=True`` on pointer types, variables, parameters, typedefs, and struct/union members
+  (C99 pointer-only qualifier).
+* ``atomic=True`` for C11 ``_Atomic`` type qualification.
+* ``register=True`` and ``thread_local=True`` storage-class specifiers on
+  :class:`~cfile.core.Variable` (``thread_local`` adapts to :class:`~cfile.style.CStd`).
+* :meth:`~cfile.factory.CFactory.static_assert` for C11 ``_Static_assert`` / C23 ``static_assert``
+  compile-time assertions (usable at file scope, inside functions, and inside structs/unions).
+
+.. literalinclude:: ../../examples/qualifiers_and_storage.py
+   :language: python
+   :start-at: import cfile
+
+Output:
+
+.. literalinclude:: ../../examples/expected/qualifiers_and_storage.c
+   :language: c
