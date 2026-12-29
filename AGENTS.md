@@ -23,11 +23,10 @@ Running pylint:
 pylint src
 ```
 
-Running mypy:
+Running type checks with pyrefly:
 
 ```bash
-mypy --strict src
-mypy --check-untyped-defs src tests examples dev_utils
+./run_pyrefly.sh
 ```
 
 Validating examples:

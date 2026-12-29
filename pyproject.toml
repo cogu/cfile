@@ -9,8 +9,8 @@ requires-python = ">=3.11"
 dev = [
     "build",
     "flake8",
-    "mypy",
     "pylint",
+    "pyrefly",
     "twine",
 ]
 
@@ -30,3 +30,9 @@ version = {attr = "cfile.__version__"}
 [project.urls]
 Homepage = "https://github.com/cogu/cfile"
 Issues = "https://github.com/cogu/cfile/issues"
+
+[tool.pyrefly]
+search-path = ["src", ".", "dev_utils"]
+
+[tool.pyrefly.errors]
+unnecessary-type-conversion = false
