@@ -2293,7 +2293,7 @@ class TestMultiLineInitializersAndStrings(unittest.TestCase):
         writer = self._capx_writer()
 
         # Empty and inline initializers
-        self.assertEqual("{}", writer.write_str(C.array_initializer([])))
+        self.assertEqual("{0}", writer.write_str(C.array_initializer([])))
         self.assertEqual("{0u}", writer.write_str(C.array_initializer(["0u"], multiline=False)))
 
         # Grouped multi-byte port rows with trailing comments
@@ -2375,6 +2375,65 @@ class TestMultiLineInitializersAndStrings(unittest.TestCase):
             "};",
         ])
         self.assertEqual(expected_desc, writer.write_str(C.declaration_statement(desc_var, desc_init)))
+
+    def test_empty_initializer_by_c_standard(self) -> None:
+        C = cfile.CFactory()
+        self.assertEqual(cfile.CStd.C89, cfile.CStd.C90)
+        self.assertLess(cfile.CStd.C99, cfile.CStd.C11)
+        self.assertLess(cfile.CStd.C11, cfile.CStd.C17)
+        self.assertLess(cfile.CStd.C17, cfile.CStd.C23)
+
+        arr = C.variable("buf", "uint8_t", array=4)
+        rec = C.variable("cfg", "cfg_t")
+        nested = C.variable("matrix", "int", array=[2, 2])
+
+        # Default (C99) and all pre-C23 standards emit portable {0}
+        for std in (cfile.CStd.C89, cfile.CStd.C90, cfile.CStd.C99, cfile.CStd.C11, cfile.CStd.C17):
+            writer = cfile.Writer(cfile.StyleOptions(standard=std))
+            self.assertEqual("uint8_t buf[4] = {0};", writer.write_str(C.declaration_statement(arr, [])))
+            self.assertEqual("cfg_t cfg = {0};", writer.write_str(C.declaration_statement(rec, {})))
+            self.assertEqual(
+                "uint8_t buf[4] = {0};",
+                writer.write_str(C.declaration_statement(arr, C.array_initializer([]))),
+            )
+            self.assertEqual(
+                "cfg_t cfg = {0};",
+                writer.write_str(C.declaration_statement(rec, C.struct_initializer([]))),
+            )
+            self.assertEqual(
+                "int matrix[2][2] = {{0}, {0}};",
+                writer.write_str(C.declaration_statement(nested, [[], []])),
+            )
+            self.assertEqual(
+                "cfg_t cfg = {.sub={0}};",
+                writer.write_str(C.declaration_statement(rec, {"sub": {}})),
+            )
+
+        # Default Writer() uses CStd.C99
+        default_writer = cfile.Writer()
+        self.assertEqual(cfile.CStd.C99, default_writer.style.standard)
+        self.assertEqual("uint8_t buf[4] = {0};", default_writer.write_str(C.declaration_statement(arr, [])))
+
+        # C23 emits standard empty {}
+        c23_writer = cfile.Writer(cfile.StyleOptions(standard=cfile.CStd.C23))
+        self.assertEqual("uint8_t buf[4] = {};", c23_writer.write_str(C.declaration_statement(arr, [])))
+        self.assertEqual("cfg_t cfg = {};", c23_writer.write_str(C.declaration_statement(rec, {})))
+        self.assertEqual(
+            "uint8_t buf[4] = {};",
+            c23_writer.write_str(C.declaration_statement(arr, C.array_initializer([]))),
+        )
+        self.assertEqual(
+            "cfg_t cfg = {};",
+            c23_writer.write_str(C.declaration_statement(rec, C.struct_initializer([]))),
+        )
+        self.assertEqual(
+            "int matrix[2][2] = {{}, {}};",
+            c23_writer.write_str(C.declaration_statement(nested, [[], []])),
+        )
+        self.assertEqual(
+            "cfg_t cfg = {.sub={}};",
+            c23_writer.write_str(C.declaration_statement(rec, {"sub": {}})),
+        )
 
 
 if __name__ == '__main__':

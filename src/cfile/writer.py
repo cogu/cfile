@@ -566,11 +566,23 @@ class Writer(Formatter):
         result += self._format_array_suffix(elem.array)
         self._write(result)
 
+    def _write_empty_initializer(self) -> None:
+        """
+        Writes an empty aggregate initializer according to the target C standard.
+        """
+        if self.style.standard >= c_style.CStd.C23:
+            self._write("{}")
+        else:
+            self._write("{0}")
+
     def _write_initializer(self, value: Any) -> None:
         """
         Writes initializer
         """
         if isinstance(value, list):
+            if len(value) == 0:
+                self._write_empty_initializer()
+                return
             self._write("{")
             for i, member in enumerate(value):
                 if i > 0:
@@ -578,6 +590,9 @@ class Writer(Formatter):
                 self._write_initializer(member)
             self._write("}")
         elif isinstance(value, dict):
+            if len(value) == 0:
+                self._write_empty_initializer()
+                return
             self._write("{")
             eq_sep = " = " if self.style.designated_initializer_spaces else "="
             for i, (key, member) in enumerate(value.items()):
@@ -635,7 +650,7 @@ class Writer(Formatter):
 
     def _write_formatted_initializer(self, elem: core.Initializer) -> None:
         if len(elem.items) == 0:
-            self._write("{}")
+            self._write_empty_initializer()
             return
         lines = self._build_init_lines(elem)
         has_line_comment = any(isinstance(line.comment, core.LineComment) for line in lines)

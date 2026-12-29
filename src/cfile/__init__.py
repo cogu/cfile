@@ -9,6 +9,7 @@ from cfile.style import (
     BraceWrapping,
     BreakBeforeBraces,
     Alignment,
+    CStd,
     PPDirectiveIndent,
     ShortFunction,
 )
@@ -22,6 +23,7 @@ __all__ = ["__version__",
            "BraceWrapping",
            "BreakBeforeBraces",
            "Alignment",
+           "CStd",
            "PPDirectiveIndent",
            "ShortFunction",
            ]

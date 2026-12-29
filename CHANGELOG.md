@@ -4,6 +4,16 @@ Notable changes.
 
 ## [Unreleased]
 
+### Added
+
+* `CStd` (`IntEnum`: `C89`, `C90`, `C99`, `C11`, `C17`, `C23`) and `StyleOptions.standard` (defaulting to
+  `CStd.C99`) for target C standard selection
+
+### Fixed
+
+* Emit portable `{0}` for empty aggregate initializers (`[]`, `{}`, and empty `Initializer`) when
+  `StyleOptions.standard < CStd.C23` (passing `-Wpedantic` in C89–C17), while emitting `{}` in `CStd.C23`
+
 ## [v0.5.3] - 2026-12-21
 
 ### Added

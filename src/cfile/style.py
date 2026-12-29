@@ -1,8 +1,20 @@
 """
 cfile style
 """
-from enum import Enum
+from enum import Enum, IntEnum
 from dataclasses import dataclass
+
+
+class CStd(IntEnum):
+    """
+    Target C language standard used for standard-dependent code generation.
+    """
+    C89 = 1989
+    C90 = 1989
+    C99 = 1999
+    C11 = 2011
+    C17 = 2017
+    C23 = 2023
 
 
 class BreakBeforeBraces(Enum):
@@ -152,6 +164,9 @@ class StyleOptions:  # pylint: disable=too-many-instance-attributes,too-many-arg
         designated_initializer_spaces: When ``True``, emits spaces around ``=`` in
             ``dict`` designated initializers (``.field = value`` instead of ``.field=value``).
             Defaults to ``False``.
+        standard: Target C language standard (:class:`CStd`, defaults to :attr:`CStd.C99`).
+            Controls standard-dependent constructs such as empty aggregate initializers
+            (``{0}`` before C23, ``{}`` in C23 and later).
     """
     def __init__(self,
                  break_before_braces: BreakBeforeBraces = BreakBeforeBraces.ALLMAN,
@@ -168,7 +183,8 @@ class StyleOptions:  # pylint: disable=too-many-instance-attributes,too-many-arg
                  indent_goto_labels: bool = True,
                  indent_pp_directives: PPDirectiveIndent = PPDirectiveIndent.NONE,
                  pp_indent_width: int = -1,
-                 designated_initializer_spaces: bool = False) -> None:
+                 designated_initializer_spaces: bool = False,
+                 standard: CStd = CStd.C99) -> None:
         self.break_before_braces = break_before_braces
         self.indent_width = indent_width
         self.indent_char = indent_char
@@ -194,3 +210,4 @@ class StyleOptions:  # pylint: disable=too-many-instance-attributes,too-many-arg
         self.indent_pp_directives = indent_pp_directives
         self.pp_indent_width = pp_indent_width
         self.designated_initializer_spaces = designated_initializer_spaces
+        self.standard = standard

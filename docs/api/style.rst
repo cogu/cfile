@@ -17,6 +17,10 @@ Style Configuration
 Style Enumerations
 ------------------
 
+.. autoclass:: cfile.style.CStd
+   :members:
+   :undoc-members:
+
 .. autoclass:: cfile.style.BreakBeforeBraces
    :members:
    :undoc-members:
