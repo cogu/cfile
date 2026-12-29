@@ -8,6 +8,8 @@ Notable changes.
 
 * `CStd` (`IntEnum`: `C89`, `C90`, `C99`, `C11`, `C17`, `C23`) and `StyleOptions.standard` (defaulting to
   `CStd.C99`) for target C standard selection
+* `StyleOptions.initializer_brace_spaces` option (defaulting to `False`) to emit spaces inside single-line
+  initializer braces (`{ 1, 2 }` and `{ 0 }` instead of `{1, 2}` and `{0}`)
 
 ### Fixed
 

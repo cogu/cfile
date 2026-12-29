@@ -2435,6 +2435,83 @@ class TestMultiLineInitializersAndStrings(unittest.TestCase):
             c23_writer.write_str(C.declaration_statement(rec, {"sub": {}})),
         )
 
+    def test_initializer_brace_spaces(self) -> None:
+        C = cfile.CFactory()
+        spaced = cfile.Writer(cfile.StyleOptions(initializer_brace_spaces=True))
+        spaced_desig = cfile.Writer(
+            cfile.StyleOptions(
+                indent_width=2,
+                initializer_brace_spaces=True,
+                designated_initializer_spaces=True,
+            )
+        )
+        spaced_c23 = cfile.Writer(
+            cfile.StyleOptions(
+                initializer_brace_spaces=True,
+                standard=cfile.CStd.C23,
+            )
+        )
+
+        arr = C.variable("vals", "int", array=2)
+        matrix = C.variable("m", "int", array=[2, 2])
+        pt = C.variable("pt", "point_t")
+
+        # Plain list and nested list initializers
+        self.assertEqual(
+            "int vals[2] = { 1, 2 };",
+            spaced.write_str(C.declaration_statement(arr, [1, 2])),
+        )
+        self.assertEqual(
+            "int m[2][2] = { { 1, 2 }, { 3, 4 } };",
+            spaced.write_str(C.declaration_statement(matrix, [[1, 2], [3, 4]])),
+        )
+
+        # Plain dict initializers with and without designated_initializer_spaces
+        self.assertEqual(
+            "point_t pt = { .x=1, .y=2 };",
+            spaced.write_str(C.declaration_statement(pt, {"x": 1, "y": 2})),
+        )
+        self.assertEqual(
+            "point_t pt = { .x = 1, .y = 2 };",
+            spaced_desig.write_str(C.declaration_statement(pt, {"x": 1, "y": 2})),
+        )
+
+        # Empty initializers: { 0 } before C23, {} in C23
+        self.assertEqual("int vals[2] = { 0 };", spaced.write_str(C.declaration_statement(arr, [])))
+        self.assertEqual("point_t pt = { 0 };", spaced.write_str(C.declaration_statement(pt, {})))
+        self.assertEqual("{ 0 }", spaced.write_str(C.array_initializer([])))
+        self.assertEqual("int vals[2] = {};", spaced_c23.write_str(C.declaration_statement(arr, [])))
+        self.assertEqual("{}", spaced_c23.write_str(C.array_initializer([])))
+
+        # Inline core.Initializer (including block comment)
+        self.assertEqual(
+            "{ 1, 2 }",
+            spaced.write_str(C.array_initializer([1, 2], multiline=False)),
+        )
+        self.assertEqual(
+            "{ .x = 1, .y = 2 }",
+            spaced.write_str(C.struct_initializer({"x": 1, "y": 2}, multiline=False)),
+        )
+        self.assertEqual(
+            "{ 1 /* first */ }",
+            spaced.write_str(
+                C.array_initializer([C.init_entry(1, comment=C.block_comment("first"))], multiline=False)
+            ),
+        )
+
+        # Multi-line core.Initializer keeps outer braces unpadded while padding nested inline initializers
+        nested_init = C.struct_initializer({
+            "pair": C.array_initializer([1, 2], multiline=False),
+            "empty": C.array_initializer([]),
+        })
+        expected_multiline = "\n".join([
+            "{",
+            "  .pair = { 1, 2 },",
+            "  .empty = { 0 },",
+            "}",
+        ])
+        self.assertEqual(expected_multiline, spaced_desig.write_str(nested_init))
+
 
 if __name__ == '__main__':
     unittest.main()

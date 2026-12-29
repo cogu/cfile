@@ -572,6 +572,8 @@ class Writer(Formatter):
         """
         if self.style.standard >= c_style.CStd.C23:
             self._write("{}")
+        elif self.style.initializer_brace_spaces:
+            self._write("{ 0 }")
         else:
             self._write("{0}")
 
@@ -579,28 +581,29 @@ class Writer(Formatter):
         """
         Writes initializer
         """
+        pad = " " if self.style.initializer_brace_spaces else ""
         if isinstance(value, list):
             if len(value) == 0:
                 self._write_empty_initializer()
                 return
-            self._write("{")
+            self._write("{" + pad)
             for i, member in enumerate(value):
                 if i > 0:
                     self._write(", ")
                 self._write_initializer(member)
-            self._write("}")
+            self._write(pad + "}")
         elif isinstance(value, dict):
             if len(value) == 0:
                 self._write_empty_initializer()
                 return
-            self._write("{")
+            self._write("{" + pad)
             eq_sep = " = " if self.style.designated_initializer_spaces else "="
             for i, (key, member) in enumerate(value.items()):
                 if i > 0:
                     self._write(", ")
                 self._write(f".{key}{eq_sep}")
                 self._write_initializer(member)
-            self._write("}")
+            self._write(pad + "}")
         else:
             self._write_initializer_member(value)
 
@@ -655,14 +658,15 @@ class Writer(Formatter):
         lines = self._build_init_lines(elem)
         has_line_comment = any(isinstance(line.comment, core.LineComment) for line in lines)
         if not (elem.multiline or has_line_comment):
-            self._write("{")
+            pad = " " if self.style.initializer_brace_spaces else ""
+            self._write("{" + pad)
             for idx, line in enumerate(lines):
                 if idx > 0:
                     self._write(", ")
                 self._write_init_line_entries(line.entries, elem.space_around_equals)
                 if isinstance(line.comment, core.BlockComment):
                     self._write_block_comment(line.comment)
-            self._write("}")
+            self._write(pad + "}")
             return
 
         self._write("{")

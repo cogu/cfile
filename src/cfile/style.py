@@ -164,6 +164,9 @@ class StyleOptions:  # pylint: disable=too-many-instance-attributes,too-many-arg
         designated_initializer_spaces: When ``True``, emits spaces around ``=`` in
             ``dict`` designated initializers (``.field = value`` instead of ``.field=value``).
             Defaults to ``False``.
+        initializer_brace_spaces: When ``True``, emits spaces inside single-line initializer
+            braces (``{ 1, 2 }`` and ``{ 0 }`` instead of ``{1, 2}`` and ``{0}``; empty C23
+            ``{}`` remains compact). Defaults to ``False``.
         standard: Target C language standard (:class:`CStd`, defaults to :attr:`CStd.C99`).
             Controls standard-dependent constructs such as empty aggregate initializers
             (``{0}`` before C23, ``{}`` in C23 and later).
@@ -184,6 +187,7 @@ class StyleOptions:  # pylint: disable=too-many-instance-attributes,too-many-arg
                  indent_pp_directives: PPDirectiveIndent = PPDirectiveIndent.NONE,
                  pp_indent_width: int = -1,
                  designated_initializer_spaces: bool = False,
+                 initializer_brace_spaces: bool = False,
                  standard: CStd = CStd.C99) -> None:
         self.break_before_braces = break_before_braces
         self.indent_width = indent_width
@@ -210,4 +214,5 @@ class StyleOptions:  # pylint: disable=too-many-instance-attributes,too-many-arg
         self.indent_pp_directives = indent_pp_directives
         self.pp_indent_width = pp_indent_width
         self.designated_initializer_spaces = designated_initializer_spaces
+        self.initializer_brace_spaces = initializer_brace_spaces
         self.standard = standard
