@@ -4,6 +4,8 @@ Notable changes.
 
 ## [Unreleased]
 
+## [v0.5.4] - 2026-12-29
+
 ### Added
 
 * `CStd` (`IntEnum`: `C89`, `C90`, `C99`, `C11`, `C17`, `C23`) and `StyleOptions.standard` (defaulting to
