@@ -123,6 +123,8 @@ Statements, Expressions & Control Flow
      - Creates a ``return`` expression (to be wrapped in :meth:`~cfile.factory.CFactory.statement`).
    * - :meth:`~cfile.factory.CFactory.return_statement`
      - Creates a complete semicolon-terminated ``return`` statement.
+   * - :meth:`~cfile.factory.CFactory.static_assert`
+     - Creates a C11 ``_Static_assert`` / C23 ``static_assert`` compile-time assertion statement.
    * - :meth:`~cfile.factory.CFactory.if_statement`
      - Creates an ``if / else if / else`` statement.
    * - :meth:`~cfile.factory.CFactory.switch`

@@ -100,6 +100,10 @@ Statements, Expressions & Control Flow
    :members:
    :show-inheritance:
 
+.. autoclass:: cfile.core.StaticAssert
+   :members:
+   :show-inheritance:
+
 .. autoclass:: cfile.core.BreakStatement
    :members:
    :show-inheritance:

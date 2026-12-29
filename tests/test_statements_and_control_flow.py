@@ -601,5 +601,92 @@ class TestLoops(unittest.TestCase):
             C.multi_declaration(i, s)
 
 
+class TestStaticAssert(unittest.TestCase):
+
+    def test_static_assert_c11_and_c23_forms(self) -> None:
+        C = cfile.CFactory()
+        c11_w = cfile.Writer(cfile.StyleOptions(standard=cfile.CStd.C11))
+        c23_w = cfile.Writer(cfile.StyleOptions(standard=cfile.CStd.C23))
+
+        # With message
+        sa_msg = C.static_assert("sizeof(uint32_t) == 4", "uint32_t must be 4 bytes")
+        self.assertEqual(
+            '_Static_assert(sizeof(uint32_t) == 4, "uint32_t must be 4 bytes");',
+            c11_w.write_str(sa_msg),
+        )
+        self.assertEqual(
+            'static_assert(sizeof(uint32_t) == 4, "uint32_t must be 4 bytes");',
+            c23_w.write_str(sa_msg),
+        )
+
+        # Without message: C11 emits empty string for -Wpedantic compliance, C23 emits single-arg form
+        sa_plain = C.static_assert("sizeof(char) == 1")
+        self.assertEqual('_Static_assert(sizeof(char) == 1, "");', c11_w.write_str(sa_plain))
+        self.assertEqual("static_assert(sizeof(char) == 1);", c23_w.write_str(sa_plain))
+
+        # Escaped quotes in message and explicit StringLiteral
+        sa_escaped = C.static_assert("ALIGN == 8", 'expected "8" bytes')
+        self.assertEqual('_Static_assert(ALIGN == 8, "expected \\"8\\" bytes");', c11_w.write_str(sa_escaped))
+        sa_lit = C.static_assert("OK", C.str_literal("already literal"))
+        self.assertEqual('_Static_assert(OK, "already literal");', c11_w.write_str(sa_lit))
+
+        # Element condition and trailing line comment inside a sequence
+        seq = C.sequence([
+            [C.static_assert(C.fn_call("IS_POW2", ["BUF_SIZE"]), "power of two"), C.line_comment("ring buffer")],
+        ])
+        self.assertEqual(
+            '_Static_assert(IS_POW2(BUF_SIZE), "power of two"); // ring buffer',
+            c11_w.write_str(seq),
+        )
+
+    def test_static_assert_inside_struct_union_and_validation(self) -> None:
+        C = cfile.CFactory()
+        c11_attach = cfile.Writer(
+            cfile.StyleOptions(
+                break_before_braces=style.BreakBeforeBraces.ATTACH,
+                indent_width=2,
+                standard=cfile.CStd.C11,
+            )
+        )
+        c23_attach = cfile.Writer(
+            cfile.StyleOptions(
+                break_before_braces=style.BreakBeforeBraces.ATTACH,
+                indent_width=2,
+                standard=cfile.CStd.C23,
+            )
+        )
+
+        pkt = C.struct("pkt", [
+            C.struct_member("a", "uint8_t"),
+            C.static_assert("sizeof(uint8_t) == 1", "byte size"),
+        ])
+        expected_struct = "\n".join([
+            "struct pkt {",
+            "  uint8_t a;",
+            '  _Static_assert(sizeof(uint8_t) == 1, "byte size");',
+            "};",
+        ])
+        self.assertEqual(expected_struct, c11_attach.write_str(C.declaration_statement(pkt)))
+
+        u = C.union("raw_u")
+        u.make_member("v", "uint32_t")
+        u.append(C.static_assert("sizeof(uint32_t) == 4"))
+        expected_union = "\n".join([
+            "union raw_u {",
+            "  uint32_t v;",
+            "  static_assert(sizeof(uint32_t) == 4);",
+            "};",
+        ])
+        self.assertEqual(expected_union, c23_attach.write_str(C.declaration_statement(u)))
+
+        # Validation errors
+        with self.assertRaises(ValueError):
+            C.static_assert("")
+        with self.assertRaises(TypeError):
+            C.static_assert(123)  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            C.static_assert("1", 42)  # type: ignore[arg-type]
+
+
 if __name__ == '__main__':
     unittest.main()

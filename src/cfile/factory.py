@@ -610,7 +610,8 @@ class CFactory:  # pylint: disable=too-many-public-methods
         self,
         name: str | None = None,
         members: (
-            core.StructMember | core.FunctionPointer | PySequence[core.StructMember | core.FunctionPointer] | None
+            core.StructMember | core.FunctionPointer | core.StaticAssert
+            | PySequence[core.StructMember | core.FunctionPointer | core.StaticAssert] | None
         ) = None,
         *,
         attributes: core.AttributeInput = None,
@@ -686,7 +687,8 @@ class CFactory:  # pylint: disable=too-many-public-methods
         self,
         name: str | None = None,
         members: (
-            core.StructMember | core.FunctionPointer | PySequence[core.StructMember | core.FunctionPointer] | None
+            core.StructMember | core.FunctionPointer | core.StaticAssert
+            | PySequence[core.StructMember | core.FunctionPointer | core.StaticAssert] | None
         ) = None,
         *,
         attributes: core.AttributeInput = None,
@@ -1635,3 +1637,23 @@ class CFactory:  # pylint: disable=too-many-public-methods
             A new :class:`~cfile.core.Attribute` instance.
         """
         return core.Attribute("weak", syntax="gcc")
+
+    def static_assert(self,
+                      condition: str | core.Element,
+                      message: str | core.StringLiteral | None = None) -> core.StaticAssert:
+        """
+        Creates a C11 ``_Static_assert`` / C23 ``static_assert`` compile-time assertion statement.
+
+        Emits ``_Static_assert(<condition>, "<message>");`` before ``CStd.C23`` (using ``""``
+        when ``message`` is ``None`` for C11/C17 compliance), and ``static_assert(<condition>);``
+        or ``static_assert(<condition>, "<message>");`` in ``CStd.C23`` and later.
+
+        Args:
+            condition: Compile-time constant expression (``str`` or :class:`~cfile.core.Element`).
+            message: Optional diagnostic message string (auto-quoted and C-escaped) or
+                :class:`~cfile.core.StringLiteral`.
+
+        Returns:
+            A new :class:`~cfile.core.StaticAssert` instance.
+        """
+        return core.StaticAssert(condition, message)

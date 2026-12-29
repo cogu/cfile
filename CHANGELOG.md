@@ -21,6 +21,9 @@ Notable changes.
     `C.attr_noreturn`, `C.attr_fallthrough` (emit `[[...]]` in `CStd.C23` and `__attribute__((...))` before C23)
   * GCC/embedded helpers and escape hatches: `C.attr_packed`, `C.attr_aligned`, `C.attr_section`, `C.attr_weak`,
     `C.gcc_attribute`, and `C.c23_attribute`
+* C11 / C23 compile-time assertions via `StaticAssert` (`C.static_assert(condition, message=None)`), emitting
+  `_Static_assert(...)` before `CStd.C23` and `static_assert(...)` in `CStd.C23`, usable at file scope, inside
+  functions, and inside `Struct` / `Union` definitions
 
 ### Changed
 

@@ -764,15 +764,18 @@ class Struct(DataType):
     def __init__(
         self,
         name: str | None = None,
-        members: StructMember | FunctionPointer | PySequence[StructMember | FunctionPointer] | None = None,
+        members: (
+            StructMember | FunctionPointer | StaticAssert
+            | PySequence[StructMember | FunctionPointer | StaticAssert] | None
+        ) = None,
         *,
         attributes: AttributeInput = None,
     ) -> None:
         super().__init__(name)
         self.attributes: list[Attribute] = _normalize_attributes(attributes)
-        self.members: list[StructMember | FunctionPointer] = []
+        self.members: list[StructMember | FunctionPointer | StaticAssert] = []
         if members is not None:
-            if isinstance(members, (StructMember, FunctionPointer)):
+            if isinstance(members, (StructMember, FunctionPointer, StaticAssert)):
                 self.append(members)
             elif isinstance(members, PySequence) and not isinstance(members, str):
                 for member in members:
@@ -780,15 +783,18 @@ class Struct(DataType):
             else:
                 raise TypeError('Invalid argument type for "elements"')
 
-    def append(self, member: StructMember | FunctionPointer) -> None:
+    def append(self, member: StructMember | FunctionPointer | StaticAssert) -> None:
         """
-        Appends a new member field to the struct definition.
+        Appends a new member field (or :class:`StaticAssert`) to the struct definition.
 
         Args:
-            member: The :class:`StructMember` or named :class:`FunctionPointer` to append.
+            member: The :class:`StructMember`, named :class:`FunctionPointer`, or
+                :class:`StaticAssert` to append.
         """
-        if not isinstance(member, (StructMember, FunctionPointer)):
-            raise TypeError(f'Invalid type, expected "StructMember" or "FunctionPointer", got {str(type(member))}')
+        if not isinstance(member, (StructMember, FunctionPointer, StaticAssert)):
+            raise TypeError(
+                f'Invalid type, expected "StructMember", "FunctionPointer", or "StaticAssert", got {str(type(member))}'
+            )
         if isinstance(member, FunctionPointer) and not member.name:
             raise ValueError("FunctionPointer added directly to Struct must have a name")
         self.members.append(member)
@@ -873,15 +879,18 @@ class Union(DataType):
     def __init__(
         self,
         name: str | None = None,
-        members: StructMember | FunctionPointer | PySequence[StructMember | FunctionPointer] | None = None,
+        members: (
+            StructMember | FunctionPointer | StaticAssert
+            | PySequence[StructMember | FunctionPointer | StaticAssert] | None
+        ) = None,
         *,
         attributes: AttributeInput = None,
     ) -> None:
         super().__init__(name)
         self.attributes: list[Attribute] = _normalize_attributes(attributes)
-        self.members: list[StructMember | FunctionPointer] = []
+        self.members: list[StructMember | FunctionPointer | StaticAssert] = []
         if members is not None:
-            if isinstance(members, (StructMember, FunctionPointer)):
+            if isinstance(members, (StructMember, FunctionPointer, StaticAssert)):
                 self.append(members)
             elif isinstance(members, PySequence) and not isinstance(members, str):
                 for member in members:
@@ -889,16 +898,18 @@ class Union(DataType):
             else:
                 raise TypeError('Invalid argument type for "members"')
 
-    def append(self, member: StructMember | FunctionPointer) -> None:
+    def append(self, member: StructMember | FunctionPointer | StaticAssert) -> None:
         """
-        Appends a new member field to the union definition.
+        Appends a new member field (or :class:`StaticAssert`) to the union definition.
 
         Args:
-            member: The :class:`UnionMember`, :class:`StructMember`, or named :class:`FunctionPointer` to append.
+            member: The :class:`UnionMember`, :class:`StructMember`, named
+                :class:`FunctionPointer`, or :class:`StaticAssert` to append.
         """
-        if not isinstance(member, (StructMember, FunctionPointer)):
+        if not isinstance(member, (StructMember, FunctionPointer, StaticAssert)):
             raise TypeError(
-                f'Invalid type, expected "StructMember", "UnionMember", or "FunctionPointer", got {str(type(member))}'
+                'Invalid type, expected "StructMember", "UnionMember", "FunctionPointer", '
+                f'or "StaticAssert", got {str(type(member))}'
             )
         if isinstance(member, FunctionPointer) and not member.name:
             raise ValueError("FunctionPointer added directly to Union must have a name")
@@ -1904,6 +1915,41 @@ class ReturnStatement(Statement):
     def __init__(self,
                  expression: int | float | bool | str | Element | None = None) -> None:
         super().__init__(FunctionReturn(expression))
+
+
+class StaticAssert(Statement):
+    """
+    A C11 ``_Static_assert`` / C23 ``static_assert`` compile-time assertion statement.
+
+    Emits ``_Static_assert(<condition>, "<message>");`` when
+    :attr:`~cfile.style.StyleOptions.standard` is earlier than :attr:`~cfile.style.CStd.C23`
+    (defaulting ``message`` to ``""`` if omitted for C11/C17 compliance), and
+    ``static_assert(<condition>, "<message>");`` or ``static_assert(<condition>);``
+    in :attr:`~cfile.style.CStd.C23` and later.
+
+    Args:
+        condition: Compile-time constant expression (``str`` or :class:`Element`).
+        message: Optional diagnostic message string (auto-quoted and C-escaped) or
+            :class:`StringLiteral`.
+    """
+    def __init__(self,
+                 condition: str | Element,
+                 message: str | StringLiteral | None = None) -> None:
+        if not isinstance(condition, (str, Element)):
+            raise TypeError(f'condition: Expected "str" | "Element", got {str(type(condition))}')
+        if isinstance(condition, str) and not condition:
+            raise ValueError("StaticAssert condition must be non-empty")
+        self.message: StringLiteral | None
+        if message is None:
+            self.message = None
+        elif isinstance(message, StringLiteral):
+            self.message = message
+        elif isinstance(message, str):
+            self.message = StringLiteral(message, escape=True)
+        else:
+            raise TypeError(f'message: Expected "str" | "StringLiteral" | None, got {str(type(message))}')
+        self.condition: str | Element = condition
+        super().__init__(condition)
 
 
 class SwitchLabel(Element):

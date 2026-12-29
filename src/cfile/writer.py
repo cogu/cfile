@@ -150,6 +150,7 @@ class Writer(Formatter):
             "ContinueStatement": self._write_statement,
             "GotoStatement": self._write_statement,
             "ReturnStatement": self._write_statement,
+            "StaticAssert": self._write_statement,
             "IfStatement": self._write_if_statement,
             "NamedLabel": self._write_named_label,
             "SwitchLabel": self._write_switch_label,
@@ -1183,9 +1184,24 @@ class Writer(Formatter):
         self._write("}")
         self._eol()
 
+    def _write_static_assert(self, elem: core.StaticAssert) -> None:
+        is_c23 = self.style.standard >= c_style.CStd.C23
+        keyword = "static_assert" if is_c23 else "_Static_assert"
+        self._write(f"{keyword}(")
+        self._write_expression(elem.condition)
+        if elem.message is not None:
+            self._write(", ")
+            self._write_string_literal(elem.message)
+        elif not is_c23:
+            self._write(', ""')
+        self._write(");")
+
     def _write_statement(self, elem: core.Statement) -> None:
         if isinstance(elem, core.GotoStatement):
             self._write(f"goto {elem.label};")
+            return
+        if isinstance(elem, core.StaticAssert):
+            self._write_static_assert(elem)
             return
         assert len(elem.parts) != 0
         if len(elem.parts) > 1:
@@ -1454,10 +1470,13 @@ class Writer(Formatter):
             self._indent()
         for member in elem.members:
             self._start_line()
-            self._write_struct_member(member)
-            self._write(";")
-            if isinstance(member, core.StructMember):
-                self._write_trailing_comment(member.comment)
+            if isinstance(member, core.StaticAssert):
+                self._write_static_assert(member)
+            else:
+                self._write_struct_member(member)
+                self._write(";")
+                if isinstance(member, core.StructMember):
+                    self._write_trailing_comment(member.comment)
             self._eol()
         if len(elem.members):
             self._dedent()
@@ -1489,10 +1508,13 @@ class Writer(Formatter):
             self._indent()
         for member in elem.members:
             self._start_line()
-            self._write_struct_member(member)
-            self._write(";")
-            if isinstance(member, core.StructMember):
-                self._write_trailing_comment(member.comment)
+            if isinstance(member, core.StaticAssert):
+                self._write_static_assert(member)
+            else:
+                self._write_struct_member(member)
+                self._write(";")
+                if isinstance(member, core.StructMember):
+                    self._write_trailing_comment(member.comment)
             self._eol()
         if len(elem.members):
             self._dedent()
