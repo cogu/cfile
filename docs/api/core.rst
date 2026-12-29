@@ -73,6 +73,10 @@ Variables, Functions & Declarations
    :members:
    :show-inheritance:
 
+.. autoclass:: cfile.core.Attribute
+   :members:
+   :show-inheritance:
+
 Statements, Expressions & Control Flow
 --------------------------------------
 

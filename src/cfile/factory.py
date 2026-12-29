@@ -446,6 +446,8 @@ class CFactory:  # pylint: disable=too-many-public-methods
         params: core.Variable | core.FunctionPointer | PySequence[core.Variable | core.FunctionPointer] | None = None,
         inline: bool = False,
         variadic: bool = False,
+        *,
+        attributes: core.AttributeInput = None,
     ) -> core.Function:
         """
         Creates a function entity.
@@ -464,11 +466,22 @@ class CFactory:  # pylint: disable=too-many-public-methods
                 or sequence of parameters.
             inline: When ``True``, adds the C99 ``inline`` function specifier.
             variadic: When ``True``, appends ``...`` to the parameter list.
+            attributes: Optional :class:`~cfile.core.Attribute` or sequence of attributes.
 
         Returns:
             A new :class:`~cfile.core.Function` instance.
         """
-        return core.Function(name, return_type, static, const, extern, params, inline, variadic)
+        return core.Function(
+            name,
+            return_type,
+            static,
+            const,
+            extern,
+            params,
+            inline,
+            variadic,
+            attributes=attributes,
+        )
 
     def function_pointer(
         self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
@@ -538,7 +551,8 @@ class CFactory:  # pylint: disable=too-many-public-methods
                       comment: core.CommentInput = None,
                       *,
                       restrict: bool = False,
-                      atomic: bool = False) -> core.StructMember:
+                      atomic: bool = False,
+                      attributes: core.AttributeInput = None) -> core.StructMember:
         """
         Creates a struct member field.
 
@@ -556,6 +570,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
             comment: Optional trailing comment (``str`` for ``// ...`` or :class:`~cfile.core.Comment`).
             restrict: When ``True``, adds the C99 ``restrict`` qualifier (pointer types only).
             atomic: When ``True``, adds the C11 ``_Atomic`` qualifier.
+            attributes: Optional :class:`~cfile.core.Attribute` or sequence of attributes.
 
         Returns:
             A new :class:`~cfile.core.StructMember` instance.
@@ -571,6 +586,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
             comment=comment,
             restrict=restrict,
             atomic=atomic,
+            attributes=attributes,
         )
 
     def struct(
@@ -579,6 +595,8 @@ class CFactory:  # pylint: disable=too-many-public-methods
         members: (
             core.StructMember | core.FunctionPointer | PySequence[core.StructMember | core.FunctionPointer] | None
         ) = None,
+        *,
+        attributes: core.AttributeInput = None,
     ) -> core.Struct:
         """
         Creates a C ``struct`` type entity.
@@ -591,11 +609,12 @@ class CFactory:  # pylint: disable=too-many-public-methods
             name: Optional struct tag name (``None`` for an anonymous ``struct``).
             members: Optional single :class:`~cfile.core.StructMember` / :class:`~cfile.core.FunctionPointer`
                 or list of members.
+            attributes: Optional :class:`~cfile.core.Attribute` or sequence of attributes.
 
         Returns:
             A new :class:`~cfile.core.Struct` instance.
         """
-        return core.Struct(name, members)
+        return core.Struct(name, members, attributes=attributes)
 
     def union_member(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                      name: str,
@@ -608,7 +627,8 @@ class CFactory:  # pylint: disable=too-many-public-methods
                      comment: core.CommentInput = None,
                      *,
                      restrict: bool = False,
-                     atomic: bool = False) -> core.UnionMember:
+                     atomic: bool = False,
+                     attributes: core.AttributeInput = None) -> core.UnionMember:
         """
         Creates a union member field.
 
@@ -626,6 +646,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
             comment: Optional trailing comment (``str`` for ``// ...`` or :class:`~cfile.core.Comment`).
             restrict: When ``True``, adds the C99 ``restrict`` qualifier (pointer types only).
             atomic: When ``True``, adds the C11 ``_Atomic`` qualifier.
+            attributes: Optional :class:`~cfile.core.Attribute` or sequence of attributes.
 
         Returns:
             A new :class:`~cfile.core.UnionMember` instance.
@@ -641,6 +662,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
             comment=comment,
             restrict=restrict,
             atomic=atomic,
+            attributes=attributes,
         )
 
     def union(
@@ -649,6 +671,8 @@ class CFactory:  # pylint: disable=too-many-public-methods
         members: (
             core.StructMember | core.FunctionPointer | PySequence[core.StructMember | core.FunctionPointer] | None
         ) = None,
+        *,
+        attributes: core.AttributeInput = None,
     ) -> core.Union:
         """
         Creates a C ``union`` type entity.
@@ -661,11 +685,12 @@ class CFactory:  # pylint: disable=too-many-public-methods
             name: Optional union tag name (``None`` for an anonymous ``union``).
             members: Optional single :class:`~cfile.core.UnionMember` / :class:`~cfile.core.StructMember`
                 / :class:`~cfile.core.FunctionPointer` or list of members.
+            attributes: Optional :class:`~cfile.core.Attribute` or sequence of attributes.
 
         Returns:
             A new :class:`~cfile.core.Union` instance.
         """
-        return core.Union(name, members)
+        return core.Union(name, members, attributes=attributes)
 
     def enum_member(self,
                     name: str,
@@ -694,7 +719,9 @@ class CFactory:  # pylint: disable=too-many-public-methods
                  | Mapping[str, int | str | core.Element | None]
                  | None
              ) = None,
-             prefix: str = "") -> core.Enum:
+             prefix: str = "",
+             *,
+             attributes: core.AttributeInput = None) -> core.Enum:
         """
         Creates a C ``enum`` type entity.
 
@@ -709,11 +736,12 @@ class CFactory:  # pylint: disable=too-many-public-methods
                 a list of any of those; or a ``dict`` mapping enumerator names to values.
             prefix: Optional prefix string automatically prepended to every member's
                 name when declared or referenced.
+            attributes: Optional :class:`~cfile.core.Attribute` or sequence of attributes.
 
         Returns:
             A new :class:`~cfile.core.Enum` instance.
         """
-        return core.Enum(name, members, prefix)
+        return core.Enum(name, members, prefix, attributes=attributes)
 
     def variable(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                  name: str,
@@ -728,7 +756,8 @@ class CFactory:  # pylint: disable=too-many-public-methods
                  restrict: bool = False,
                  atomic: bool = False,
                  register: bool = False,
-                 thread_local: bool = False) -> core.Variable:
+                 thread_local: bool = False,
+                 attributes: core.AttributeInput = None) -> core.Variable:
         """
         Creates a C variable entity.
 
@@ -756,6 +785,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
             register: When ``True``, adds the ``register`` storage class specifier.
             thread_local: When ``True``, adds ``_Thread_local`` (before C23) or ``thread_local``
                 (in C23 and later).
+            attributes: Optional :class:`~cfile.core.Attribute` or sequence of attributes.
 
         Returns:
             A new :class:`~cfile.core.Variable` instance.
@@ -773,6 +803,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
             atomic=atomic,
             register=register,
             thread_local=thread_local,
+            attributes=attributes,
         )
 
     def typedef(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
@@ -784,7 +815,8 @@ class CFactory:  # pylint: disable=too-many-public-methods
                 array: core.ArraySpec = None,
                 *,
                 restrict: bool = False,
-                atomic: bool = False) -> core.TypeDef:
+                atomic: bool = False,
+                attributes: core.AttributeInput = None) -> core.TypeDef:
         """
         Creates a ``typedef`` type alias entity.
 
@@ -803,6 +835,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
             array: Optional array dimension specification.
             restrict: When ``True``, adds the C99 ``restrict`` qualifier (pointer types only).
             atomic: When ``True``, adds the C11 ``_Atomic`` qualifier.
+            attributes: Optional :class:`~cfile.core.Attribute` or sequence of attributes.
 
         Returns:
             A new :class:`~cfile.core.TypeDef` instance.
@@ -816,6 +849,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
             array,
             restrict=restrict,
             atomic=atomic,
+            attributes=attributes,
         )
 
     def typedef_statement(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
@@ -827,7 +861,8 @@ class CFactory:  # pylint: disable=too-many-public-methods
                           array: core.ArraySpec = None,
                           *,
                           restrict: bool = False,
-                          atomic: bool = False) -> core.Statement:
+                          atomic: bool = False,
+                          attributes: core.AttributeInput = None) -> core.Statement:
         """
         Creates a semicolon-terminated ``typedef`` declaration statement (shorthand for
         ``C.statement(C.declaration(C.typedef(...)))``).
@@ -848,6 +883,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
             array: Optional array dimension specification.
             restrict: When ``True``, adds the C99 ``restrict`` qualifier (pointer types only).
             atomic: When ``True``, adds the C11 ``_Atomic`` qualifier.
+            attributes: Optional :class:`~cfile.core.Attribute` or sequence of attributes.
 
         Returns:
             A new :class:`~cfile.core.Statement` wrapping a :class:`~cfile.core.Declaration`
@@ -864,6 +900,7 @@ class CFactory:  # pylint: disable=too-many-public-methods
                     array,
                     restrict=restrict,
                     atomic=atomic,
+                    attributes=attributes,
                 )
             )
         )
@@ -1437,3 +1474,147 @@ class CFactory:  # pylint: disable=too-many-public-methods
             A new :class:`~cfile.core.ForStatement` instance.
         """
         return core.ForStatement(init, condition, update, body)
+
+    def gcc_attribute(self, name: str, *args: Any) -> core.Attribute:
+        """
+        Creates a GCC/Clang attribute (``__attribute__((<name>[(args)]))``).
+
+        Args:
+            name: GCC attribute name (e.g. ``"packed"``, ``"format"``).
+            *args: Optional attribute arguments (``str``, ``int``, or :class:`~cfile.core.Element`).
+
+        Returns:
+            A new :class:`~cfile.core.Attribute` instance.
+        """
+        return core.Attribute(name, args, syntax="gcc")
+
+    def c23_attribute(self, name: str, *args: Any) -> core.Attribute:
+        """
+        Creates an explicit C23-syntax attribute (``[[<name>[(args)]]]``).
+
+        Args:
+            name: C23 attribute token (e.g. ``"nodiscard"``, ``"gnu::packed"``).
+            *args: Optional attribute arguments (``str``, ``int``, or :class:`~cfile.core.Element`).
+
+        Returns:
+            A new :class:`~cfile.core.Attribute` instance.
+        """
+        return core.Attribute(name, args, syntax="c23")
+
+    def attr_nodiscard(self, reason: str | None = None) -> core.Attribute:
+        """
+        Creates a portable ``nodiscard`` attribute.
+
+        Emits ``[[nodiscard]]`` (or ``[[nodiscard("<reason>")]]``) in ``CStd.C23`` and later,
+        and ``__attribute__((warn_unused_result))`` in earlier C standards.
+
+        Args:
+            reason: Optional diagnostic reason string (emitted in C23 mode).
+
+        Returns:
+            A new :class:`~cfile.core.Attribute` instance.
+        """
+        c23_args = [core.StringLiteral(reason, escape=True)] if reason is not None else []
+        return core.Attribute(
+            "nodiscard",
+            c23_args,
+            syntax="portable",
+            gcc_name="warn_unused_result",
+            gcc_args=[],
+        )
+
+    def attr_maybe_unused(self) -> core.Attribute:
+        """
+        Creates a portable ``maybe_unused`` attribute.
+
+        Emits ``[[maybe_unused]]`` in ``CStd.C23`` and later, and ``__attribute__((unused))``
+        in earlier C standards.
+
+        Returns:
+            A new :class:`~cfile.core.Attribute` instance.
+        """
+        return core.Attribute("maybe_unused", syntax="portable", gcc_name="unused")
+
+    def attr_deprecated(self, reason: str | None = None) -> core.Attribute:
+        """
+        Creates a portable ``deprecated`` attribute.
+
+        Emits ``[[deprecated]]`` / ``[[deprecated("<reason>")]]`` in ``CStd.C23`` and later,
+        and ``__attribute__((deprecated))`` / ``__attribute__((deprecated("<reason>")))``
+        in earlier C standards.
+
+        Args:
+            reason: Optional deprecation message string.
+
+        Returns:
+            A new :class:`~cfile.core.Attribute` instance.
+        """
+        args = [core.StringLiteral(reason, escape=True)] if reason is not None else []
+        return core.Attribute("deprecated", args, syntax="portable")
+
+    def attr_noreturn(self) -> core.Attribute:
+        """
+        Creates a portable ``noreturn`` attribute.
+
+        Emits ``[[noreturn]]`` in ``CStd.C23`` and later, and ``__attribute__((noreturn))``
+        in earlier C standards.
+
+        Returns:
+            A new :class:`~cfile.core.Attribute` instance.
+        """
+        return core.Attribute("noreturn", syntax="portable")
+
+    def attr_fallthrough(self) -> core.Attribute:
+        """
+        Creates a portable ``fallthrough`` attribute (typically wrapped in :meth:`statement`).
+
+        Emits ``[[fallthrough]]`` in ``CStd.C23`` and later, and ``__attribute__((fallthrough))``
+        in earlier C standards.
+
+        Returns:
+            A new :class:`~cfile.core.Attribute` instance.
+        """
+        return core.Attribute("fallthrough", syntax="portable")
+
+    def attr_packed(self) -> core.Attribute:
+        """
+        Creates a GCC/Clang ``__attribute__((packed))`` attribute.
+
+        Returns:
+            A new :class:`~cfile.core.Attribute` instance.
+        """
+        return core.Attribute("packed", syntax="gcc")
+
+    def attr_aligned(self, alignment: int | str | None = None) -> core.Attribute:
+        """
+        Creates a GCC/Clang ``__attribute__((aligned[(alignment)]))`` attribute.
+
+        Args:
+            alignment: Optional alignment in bytes (integer or constant expression string).
+
+        Returns:
+            A new :class:`~cfile.core.Attribute` instance.
+        """
+        args = [alignment] if alignment is not None else []
+        return core.Attribute("aligned", args, syntax="gcc")
+
+    def attr_section(self, name: str) -> core.Attribute:
+        """
+        Creates a GCC/Clang ``__attribute__((section("<name>")))`` attribute.
+
+        Args:
+            name: Target linker section name (e.g. ``".rodata"``).
+
+        Returns:
+            A new :class:`~cfile.core.Attribute` instance.
+        """
+        return core.Attribute("section", [core.StringLiteral(name, escape=True)], syntax="gcc")
+
+    def attr_weak(self) -> core.Attribute:
+        """
+        Creates a GCC/Clang ``__attribute__((weak))`` attribute.
+
+        Returns:
+            A new :class:`~cfile.core.Attribute` instance.
+        """
+        return core.Attribute("weak", syntax="gcc")

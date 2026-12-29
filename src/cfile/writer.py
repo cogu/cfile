@@ -134,6 +134,7 @@ class Writer(Formatter):
             "FunctionPointer": self._write_function_pointer_usage,
             "Declaration": self._write_declaration,
             "MultiDeclaration": self._write_multi_declaration,
+            "Attribute": self._write_attribute,
             "Assignment": self._write_assignment,
             "StringLiteral": self._write_string_literal,
             "Initializer": self._write_formatted_initializer,
@@ -968,6 +969,53 @@ class Writer(Formatter):
         """
         self._write(elem.name)
 
+    def _write_attribute_args(self, args: list[Any]) -> None:
+        for i, arg in enumerate(args):
+            if i > 0:
+                self._write(", ")
+            if isinstance(arg, core.Element):
+                self._write_element(arg)
+            else:
+                self._write(str(arg))
+
+    def _write_attribute(self, elem: core.Attribute) -> None:
+        """
+        Writes a C23 or GCC/Clang attribute according to its syntax and target C standard.
+        """
+        use_c23 = (
+            elem.syntax == "c23"
+            or (elem.syntax == "portable" and self.style.standard >= c_style.CStd.C23)
+        )
+        if use_c23:
+            self._write(f"[[{elem.name}")
+            if elem.args:
+                self._write("(")
+                self._write_attribute_args(elem.args)
+                self._write(")")
+            self._write("]]")
+        else:
+            name = elem.gcc_name if elem.gcc_name is not None else elem.name
+            args = elem.gcc_args if elem.gcc_args is not None else elem.args
+            self._write(f"__attribute__(({name}")
+            if args:
+                self._write("(")
+                self._write_attribute_args(args)
+                self._write(")")
+            self._write("))")
+
+    def _write_attributes(self, attributes: list[core.Attribute]) -> None:
+        for attr in attributes:
+            self._write_attribute(attr)
+            self._write(" ")
+
+    def _write_aggregate_header(self, keyword: str, name: str | None, attributes: list[core.Attribute]) -> None:
+        self._write(keyword)
+        for attr in attributes:
+            self._write(" ")
+            self._write_attribute(attr)
+        if name:
+            self._write(f" {name}")
+
     def _write_variable_storage_classes(self, elem: core.Variable) -> None:
         if elem.static:
             self._write("static ")
@@ -985,6 +1033,7 @@ class Writer(Formatter):
         """
         Writes variable declaration
         """
+        self._write_attributes(elem.attributes)
         self._write_variable_storage_classes(elem)
         self._write_declarator(
             elem.data_type,
@@ -1007,6 +1056,7 @@ class Writer(Formatter):
         Writes typedef declaration
         """
         assert elem.name is not None
+        self._write_attributes(elem.attributes)
         self._write("typedef ")
         self._write_declarator(
             elem.base_type,
@@ -1090,6 +1140,7 @@ class Writer(Formatter):
         """
         Writes function declaration
         """
+        self._write_attributes(elem.attributes)
         if elem.extern:
             self._write("extern ")
         if elem.static:
@@ -1390,7 +1441,7 @@ class Writer(Formatter):
         """
         Writes struct declaration
         """
-        self._write(f"struct {elem.name}" if elem.name else "struct")
+        self._write_aggregate_header("struct", elem.name, elem.attributes)
         if self.style.brace_wrapping.after_struct:
             self._eol()
             self._start_line()
@@ -1425,7 +1476,7 @@ class Writer(Formatter):
         """
         Writes union declaration
         """
-        self._write(f"union {elem.name}" if elem.name else "union")
+        self._write_aggregate_header("union", elem.name, elem.attributes)
         if self.style.brace_wrapping.after_union:
             self._eol()
             self._start_line()
@@ -1466,7 +1517,7 @@ class Writer(Formatter):
         """
         Writes enum declaration
         """
-        self._write(f"enum {elem.name}" if elem.name else "enum")
+        self._write_aggregate_header("enum", elem.name, elem.attributes)
         if self.style.brace_wrapping.after_enum:
             self._eol()
             self._start_line()
@@ -1506,6 +1557,7 @@ class Writer(Formatter):
         if isinstance(elem, core.FunctionPointer):
             self._write_function_pointer_declaration(elem)
             return
+        self._write_attributes(elem.attributes)
         self._write_declarator(
             elem.data_type,
             elem.name,

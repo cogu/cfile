@@ -70,6 +70,38 @@ Variables, Functions & Declarations
    * - :meth:`~cfile.factory.CFactory.multi_declaration_statement`
      - Shorthand for ``C.statement(C.multi_declaration(*items))``.
 
+Attributes
+~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 35 65
+
+   * - Method
+     - Description
+   * - :meth:`~cfile.factory.CFactory.gcc_attribute`
+     - Creates a GCC/Clang ``__attribute__((...))`` attribute.
+   * - :meth:`~cfile.factory.CFactory.c23_attribute`
+     - Creates an explicit C23 ``[[...]]`` attribute.
+   * - :meth:`~cfile.factory.CFactory.attr_nodiscard`
+     - Portable ``nodiscard`` attribute (``[[nodiscard]]`` in C23, ``__attribute__((warn_unused_result))`` before C23).
+   * - :meth:`~cfile.factory.CFactory.attr_maybe_unused`
+     - Portable ``maybe_unused`` attribute (``[[maybe_unused]]`` in C23, ``__attribute__((unused))`` before C23).
+   * - :meth:`~cfile.factory.CFactory.attr_deprecated`
+     - Portable ``deprecated`` attribute with optional reason string.
+   * - :meth:`~cfile.factory.CFactory.attr_noreturn`
+     - Portable ``noreturn`` attribute.
+   * - :meth:`~cfile.factory.CFactory.attr_fallthrough`
+     - Portable ``fallthrough`` attribute for ``switch`` cases.
+   * - :meth:`~cfile.factory.CFactory.attr_packed`
+     - Creates ``__attribute__((packed))``.
+   * - :meth:`~cfile.factory.CFactory.attr_aligned`
+     - Creates ``__attribute__((aligned[(alignment)]))``.
+   * - :meth:`~cfile.factory.CFactory.attr_section`
+     - Creates ``__attribute__((section("<name>")))``.
+   * - :meth:`~cfile.factory.CFactory.attr_weak`
+     - Creates ``__attribute__((weak))``.
+
 Statements, Expressions & Control Flow
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

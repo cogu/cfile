@@ -3,13 +3,72 @@ cfile core
 """
 from __future__ import annotations
 from collections.abc import Mapping, Sequence as PySequence
-from typing import Any
+from typing import Any, Literal
 
 
 class Element:
     """
     A code element, for example an expression
     """
+
+
+AttributeSyntax = Literal["portable", "gcc", "c23"]
+
+
+class Attribute(Element):
+    """
+    A C23 standard attribute (``[[...]]``) or GCC/Clang attribute (``__attribute__((...))``).
+
+    When ``syntax="portable"``, renders as C23 ``[[...]]`` when
+    :attr:`~cfile.style.StyleOptions.standard` is :attr:`~cfile.style.CStd.C23` or later,
+    and as GCC/Clang ``__attribute__((...))`` for earlier C standards.
+
+    Args:
+        name: Attribute name (C23 name for ``"portable"`` / ``"c23"``, or GCC name for ``"gcc"``).
+        args: Optional sequence of attribute arguments (``str``, ``int``, or :class:`Element`,
+            such as :class:`StringLiteral`).
+        syntax: Rendering mode: ``"portable"``, ``"gcc"``, or ``"c23"`` (defaults to ``"gcc"``).
+        gcc_name: Optional alternate GCC attribute name used when ``syntax="portable"`` and
+            rendering for pre-C23 standards (e.g. ``"warn_unused_result"`` for ``"nodiscard"``).
+        gcc_args: Optional alternate argument list used when ``syntax="portable"`` and
+            rendering for pre-C23 standards (e.g. ``[]`` for ``warn_unused_result``).
+    """
+    def __init__(
+        self,
+        name: str,
+        args: PySequence[Any] | None = None,
+        *,
+        syntax: AttributeSyntax = "gcc",
+        gcc_name: str | None = None,
+        gcc_args: PySequence[Any] | None = None,
+    ) -> None:
+        if not name:
+            raise ValueError("Attribute name must be non-empty")
+        if syntax not in ("portable", "gcc", "c23"):
+            raise ValueError(f"Invalid attribute syntax: {syntax!r}")
+        self.name = name
+        self.syntax: AttributeSyntax = syntax
+        self.gcc_name = gcc_name
+        self.args: list[Any] = list(args) if args is not None else []
+        self.gcc_args: list[Any] | None = list(gcc_args) if gcc_args is not None else None
+
+
+AttributeInput = Attribute | PySequence[Attribute] | None
+
+
+def _normalize_attributes(attributes: AttributeInput) -> list[Attribute]:
+    if attributes is None:
+        return []
+    if isinstance(attributes, Attribute):
+        return [attributes]
+    if isinstance(attributes, PySequence) and not isinstance(attributes, (str, bytes)):
+        result: list[Attribute] = []
+        for item in attributes:
+            if not isinstance(item, Attribute):
+                raise TypeError(f'attributes: Expected "Attribute", got {str(type(item))}')
+            result.append(item)
+        return result
+    raise TypeError(f'attributes: Expected "Attribute" or Sequence[Attribute], got {str(type(attributes))}')
 
 
 class Directive(Element):
@@ -599,7 +658,8 @@ class FunctionPointer(DataType):
                    *,
                    restrict: bool = False,
                    atomic: bool = False,
-                   register: bool = False) -> "FunctionPointer":
+                   register: bool = False,
+                   attributes: AttributeInput = None) -> "FunctionPointer":
         """
         Creates a new :class:`Variable` from arguments and appends it as a parameter.
         """
@@ -613,6 +673,7 @@ class FunctionPointer(DataType):
             restrict=restrict,
             atomic=atomic,
             register=register,
+            attributes=attributes,
         )
         return self.append(param)
 
@@ -648,6 +709,7 @@ class StructMember(Element):  # pylint: disable=too-many-instance-attributes
         comment: Optional trailing comment (``str`` for ``// ...`` or :class:`Comment`).
         restrict: When ``True``, adds the C99 ``restrict`` qualifier (pointer types only).
         atomic: When ``True``, adds the C11 ``_Atomic`` qualifier.
+        attributes: Optional :class:`Attribute` or sequence of attributes applied to the member.
     """
     def __init__(self,  # pylint: disable=too-many-arguments,too-many-positional-arguments
                  name: str,
@@ -660,7 +722,8 @@ class StructMember(Element):  # pylint: disable=too-many-instance-attributes
                  comment: CommentInput = None,
                  *,
                  restrict: bool = False,
-                 atomic: bool = False) -> None:
+                 atomic: bool = False,
+                 attributes: AttributeInput = None) -> None:
         self.name = name
         self.const = const
         self.volatile = volatile
@@ -669,6 +732,7 @@ class StructMember(Element):  # pylint: disable=too-many-instance-attributes
         self.array: ArraySpec = _validate_array_spec(array)
         self.bit_width: int | None = _validate_bit_width(bit_width, self.pointer, self.array)
         self.comment: Comment | None = _normalize_comment(comment)
+        self.attributes: list[Attribute] = _normalize_attributes(attributes)
         self.data_type: DataType | Declaration
         if isinstance(data_type, DataType):
             self.data_type = _wrap_anonymous_data_type(data_type)
@@ -693,13 +757,18 @@ class Struct(DataType):
     Args:
         name: Optional struct tag name (``None`` for an anonymous ``struct``).
         members: Optional single :class:`StructMember` / :class:`FunctionPointer` or list of members.
+        attributes: Optional :class:`Attribute` or sequence of attributes applied to the struct
+            (e.g. ``struct __attribute__((packed)) foo { ... }``).
     """
     def __init__(
         self,
         name: str | None = None,
         members: StructMember | FunctionPointer | PySequence[StructMember | FunctionPointer] | None = None,
+        *,
+        attributes: AttributeInput = None,
     ) -> None:
         super().__init__(name)
+        self.attributes: list[Attribute] = _normalize_attributes(attributes)
         self.members: list[StructMember | FunctionPointer] = []
         if members is not None:
             if isinstance(members, (StructMember, FunctionPointer)):
@@ -734,7 +803,8 @@ class Struct(DataType):
                     comment: CommentInput = None,
                     *,
                     restrict: bool = False,
-                    atomic: bool = False) -> StructMember:
+                    atomic: bool = False,
+                    attributes: AttributeInput = None) -> StructMember:
         """
         Creates a new :class:`StructMember` and appends it to this struct.
 
@@ -750,6 +820,7 @@ class Struct(DataType):
             comment: Optional trailing comment (``str`` for ``// ...`` or :class:`Comment`).
             restrict: When ``True``, adds the C99 ``restrict`` qualifier (pointer types only).
             atomic: When ``True``, adds the C11 ``_Atomic`` qualifier.
+            attributes: Optional :class:`Attribute` or sequence of attributes applied to the member.
 
         Returns:
             The newly created :class:`StructMember`.
@@ -765,6 +836,7 @@ class Struct(DataType):
             comment=comment,
             restrict=restrict,
             atomic=atomic,
+            attributes=attributes,
         )
         self.members.append(member)
         return member
@@ -795,13 +867,17 @@ class Union(DataType):
         name: Optional union tag name (``None`` for an anonymous ``union``).
         members: Optional single :class:`UnionMember` / :class:`StructMember` / :class:`FunctionPointer`
             or list of members.
+        attributes: Optional :class:`Attribute` or sequence of attributes applied to the union.
     """
     def __init__(
         self,
         name: str | None = None,
         members: StructMember | FunctionPointer | PySequence[StructMember | FunctionPointer] | None = None,
+        *,
+        attributes: AttributeInput = None,
     ) -> None:
         super().__init__(name)
+        self.attributes: list[Attribute] = _normalize_attributes(attributes)
         self.members: list[StructMember | FunctionPointer] = []
         if members is not None:
             if isinstance(members, (StructMember, FunctionPointer)):
@@ -838,7 +914,8 @@ class Union(DataType):
                     comment: CommentInput = None,
                     *,
                     restrict: bool = False,
-                    atomic: bool = False) -> UnionMember:
+                    atomic: bool = False,
+                    attributes: AttributeInput = None) -> UnionMember:
         """
         Creates a new :class:`UnionMember` and appends it to this union.
 
@@ -854,6 +931,7 @@ class Union(DataType):
             comment: Optional trailing comment (``str`` for ``// ...`` or :class:`Comment`).
             restrict: When ``True``, adds the C99 ``restrict`` qualifier (pointer types only).
             atomic: When ``True``, adds the C11 ``_Atomic`` qualifier.
+            attributes: Optional :class:`Attribute` or sequence of attributes applied to the member.
 
         Returns:
             The newly created :class:`UnionMember`.
@@ -869,6 +947,7 @@ class Union(DataType):
             comment=comment,
             restrict=restrict,
             atomic=atomic,
+            attributes=attributes,
         )
         self.members.append(member)
         return member
@@ -932,6 +1011,7 @@ class Enum(DataType):
             mapping enumerator names to values.
         prefix: Optional prefix string automatically prepended to every member's name
             when declared or referenced.
+        attributes: Optional :class:`Attribute` or sequence of attributes applied to the enum.
     """
     def __init__(self,
                  name: str | None = None,
@@ -941,9 +1021,12 @@ class Enum(DataType):
                      | Mapping[str, int | str | Element | None]
                      | None
                  ) = None,
-                 prefix: str = "") -> None:
+                 prefix: str = "",
+                 *,
+                 attributes: AttributeInput = None) -> None:
         super().__init__(name)
         self.prefix = prefix
+        self.attributes: list[Attribute] = _normalize_attributes(attributes)
         self.members: list[EnumMember] = []
         if members is not None:
             if isinstance(members, Mapping):
@@ -1031,13 +1114,15 @@ class TypeDef(DataType):
                  array: ArraySpec = None,
                  *,
                  restrict: bool = False,
-                 atomic: bool = False) -> None:
+                 atomic: bool = False,
+                 attributes: AttributeInput = None) -> None:
         super().__init__(name)
         self.const = const
         self.volatile = volatile
         self.atomic = atomic
         self.pointer: int = _normalize_pointer(pointer)
         self.array: ArraySpec = _validate_array_spec(array)
+        self.attributes: list[Attribute] = _normalize_attributes(attributes)
         self.base_type: DataType | Declaration
         if isinstance(base_type, DataType):
             self.base_type = _wrap_anonymous_data_type(base_type)
@@ -1090,7 +1175,8 @@ class Variable(Element):
                  restrict: bool = False,
                  atomic: bool = False,
                  register: bool = False,
-                 thread_local: bool = False) -> None:
+                 thread_local: bool = False,
+                 attributes: AttributeInput = None) -> None:
         if static and extern:
             raise ValueError("static and extern cannot be combined on the same Variable")
         if register and (static or extern or thread_local):
@@ -1105,6 +1191,7 @@ class Variable(Element):
         self.register = register
         self.thread_local = thread_local
         self.array: ArraySpec = _validate_array_spec(array)
+        self.attributes: list[Attribute] = _normalize_attributes(attributes)
         self.data_type: DataType | Declaration
         if isinstance(data_type, DataType):
             self.data_type = _wrap_anonymous_data_type(data_type)
@@ -1154,6 +1241,8 @@ class Function(Element):
         params: Variable | FunctionPointer | PySequence[Variable | FunctionPointer] | None = None,
         inline: bool = False,
         variadic: bool = False,
+        *,
+        attributes: AttributeInput = None,
     ) -> None:
         self.name = name
         self.static = static
@@ -1161,6 +1250,7 @@ class Function(Element):
         self.extern = extern
         self.inline = inline
         self.variadic = variadic
+        self.attributes: list[Attribute] = _normalize_attributes(attributes)
         if isinstance(return_type, DataType):
             self.return_type = return_type
         elif isinstance(return_type, str):
@@ -1196,7 +1286,8 @@ class Function(Element):
                    *,
                    restrict: bool = False,
                    atomic: bool = False,
-                   register: bool = False) -> "Function":
+                   register: bool = False,
+                   attributes: AttributeInput = None) -> "Function":
         """
         Creates new Variable from arguments and adds as parameter
         """
@@ -1210,6 +1301,7 @@ class Function(Element):
             restrict=restrict,
             atomic=atomic,
             register=register,
+            attributes=attributes,
         )
         return self.append(param)
 
@@ -1319,6 +1411,8 @@ class MultiDeclaration(Element):
         for decl in self.declarations[1:]:
             var = decl.element
             assert isinstance(var, Variable)
+            if var.attributes:
+                raise ValueError("Attributes on MultiDeclaration must be placed on the first variable")
             if (_var_decl_spec(var) != first_spec
                     or not _are_data_types_compatible(first_var.data_type, var.data_type)):
                 raise ValueError(

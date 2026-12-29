@@ -15,6 +15,12 @@ Notable changes.
   `FunctionPointer.make_param`)
 * `register` and `thread_local` storage-class specifiers on `Variable` (`C.variable`, `Function.make_param`,
   `FunctionPointer.make_param`), emitting `_Thread_local` before `CStd.C23` and `thread_local` in `CStd.C23`
+* Portable C23 and GCC/Clang attributes via `Attribute` and `attributes=` on `Function`, `Variable`, `Struct`,
+  `Union`, `Enum`, `StructMember`, `UnionMember`, and `TypeDef`:
+  * Portable standard-aware helpers: `C.attr_nodiscard`, `C.attr_maybe_unused`, `C.attr_deprecated`,
+    `C.attr_noreturn`, `C.attr_fallthrough` (emit `[[...]]` in `CStd.C23` and `__attribute__((...))` before C23)
+  * GCC/embedded helpers and escape hatches: `C.attr_packed`, `C.attr_aligned`, `C.attr_section`, `C.attr_weak`,
+    `C.gcc_attribute`, and `C.c23_attribute`
 
 ### Fixed
 
